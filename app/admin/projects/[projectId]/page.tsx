@@ -1,9 +1,9 @@
-
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { requireRole } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import ThemeToggle from "@/components/theme-toggle";
+import DeleteProjectButton from "@/components/admin/delete-project-button";
 
 type PageProps = {
   params: Promise<{ projectId: string }>;
@@ -59,7 +59,7 @@ export default async function ProjectDetailsPage({ params }: PageProps) {
     });
 
   const validFiles = (files || []).filter(
-    (file) => file.name && file.name !== ".emptyFolderPlaceholder"
+    (file) => file.name && file.name !== ".emptyFolderPlaceholder",
   );
 
   // Generate temporary URLs for private files.
@@ -78,7 +78,7 @@ export default async function ProjectDetailsPage({ params }: PageProps) {
         createdAt: file.created_at,
         url: data?.signedUrl || null,
       };
-    })
+    }),
   );
 
   return (
@@ -102,15 +102,22 @@ export default async function ProjectDetailsPage({ params }: PageProps) {
         <div className="mt-6 flex flex-wrap items-start justify-between gap-4">
           <div>
             <p className="text-sm text-(--muted-text)">Project Details</p>
-            <h1 className="mt-2 text-3xl font-semibold">
-              {project.name}
-            </h1>
+
+            <h1 className="mt-2 text-3xl font-semibold">{project.name}</h1>
+
             <p className="mt-2 text-sm text-(--muted-text)">
               {project.description || "No description provided."}
             </p>
           </div>
 
-          <StatusBadge status={project.processing_status} />
+          <div className="flex flex-wrap items-center gap-3">
+            <StatusBadge status={project.processing_status} />
+
+            <DeleteProjectButton
+              projectId={project.id}
+              projectName={project.name}
+            />
+          </div>
         </div>
       </section>
 
@@ -131,9 +138,7 @@ export default async function ProjectDetailsPage({ params }: PageProps) {
 
         <div className="rounded-xl border border-(--border) bg-(--surface) p-5">
           <p className="text-sm text-(--muted-text)">Project ID</p>
-          <p className="mt-2 break-all text-sm font-medium">
-            {project.id}
-          </p>
+          <p className="mt-2 break-all text-sm font-medium">{project.id}</p>
         </div>
       </section>
 

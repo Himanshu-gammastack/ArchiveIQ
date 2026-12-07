@@ -28,13 +28,13 @@ export default function CreateProjectModal() {
             }
           }}
         >
-          <div className="relative max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-(--border) bg-(--app-bg) p-5 shadow-2xl sm:p-7">
+          <div className="relative max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-transperent p-5 shadow-2xl sm:p-7">
             <button
               onClick={() => setIsOpen(false)}
-              className="absolute right-5 top-5 rounded-lg p-2 text-(--muted-text) transition hover:bg-(--surface-secondary) hover:text-(--app-text)"
+              className="absolute right-5 top-5 border border-(--border) bg-(--surface-secondary) rounded-lg p-2 text-(--muted-text) transition hover:bg-(--surface) hover:text-(--app-text)"
               aria-label="Close"
             >
-              <X size={20} />
+              <X size={20} className="text-red-500" />
             </button>
 
             <CreateProjectForm

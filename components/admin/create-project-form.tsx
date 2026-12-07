@@ -157,6 +157,27 @@ export default function CreateProjectForm({
       );
 
       if (failed === 0) {
+        // Queue the project for background processing
+        const processResponse = await fetch(
+          `/api/admin/projects/${projectId}/process`,
+          {
+            method: "POST",
+          },
+        );
+
+        const processData = await processResponse.json();
+
+        if (!processResponse.ok) {
+          setMessage(
+            `Files uploaded, but processing could not be queued: ${
+              processData.error || "Unknown error"
+            }`,
+          );
+          return;
+        }
+
+        setMessage("Project uploaded and queued for processing successfully.");
+
         setName("");
         setDescription("");
         setFiles([]);
