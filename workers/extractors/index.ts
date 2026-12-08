@@ -50,11 +50,11 @@ export async function extractProjectFile(
         break;
 
       case ".obj":
-        extractedData = await extractOBJ(filePath);
+        extractedData = await extractOBJ(filePath, outputDirectory);
         break;
 
-      case ".stl":
-        extractedData = await extractSTL(filePath);
+      case "stl":
+        extractedData = await extractSTL(filePath, outputDirectory);
         break;
 
       default:

@@ -155,24 +155,39 @@ export function buildProjectAnalysisInput(
 
     if (result.category === "3d") {
       const modelData = result.extractedData as {
+        // GLTF/GLB fields
         nodeCount?: number;
         meshCount?: number;
         materialCount?: number;
         materials?: string[];
         meshes?: {
           name: string;
-          primitiveCount: number;
-          vertexCount: number;
+          primitiveCount?: number;
+          vertexCount?: number;
+          vertices?: number;
+          triangleCount?: number;
+          triangles?: number;
           materials: string[];
-          bounds: {
+          bounds?: {
             min: number[] | null;
             max: number[] | null;
-          };
+          } | null;
         }[];
+
         modelBounds?: {
           min: number[] | null;
           max: number[] | null;
-        };
+        } | null;
+
+        // OBJ fields
+        vertexCount?: number;
+        triangleCount?: number;
+        bounds?: {
+          min: number[];
+          max: number[];
+        } | null;
+
+        // Rendered views shared by GLTF and OBJ
         renderedViews?: {
           name: string;
           imagePath: string;
@@ -182,22 +197,55 @@ export function buildProjectAnalysisInput(
 
       const metadata: string[] = [];
 
-      metadata.push(`Nodes: ${modelData.nodeCount ?? 0}`);
-      metadata.push(`Meshes: ${modelData.meshCount ?? 0}`);
-      metadata.push(`Materials: ${modelData.materialCount ?? 0}`);
+      metadata.push(
+        `Meshes: ${modelData.meshCount ?? modelData.meshes?.length ?? 0}`,
+      );
 
-      if (modelData.modelBounds?.min && modelData.modelBounds.max) {
+      if (modelData.nodeCount !== undefined) {
+        metadata.push(`Nodes: ${modelData.nodeCount}`);
+      }
+
+      if (modelData.materialCount !== undefined) {
+        metadata.push(`Materials: ${modelData.materialCount}`);
+      }
+
+      if (modelData.vertexCount !== undefined) {
+        metadata.push(`Total vertices: ${modelData.vertexCount}`);
+      }
+
+      if (modelData.triangleCount !== undefined) {
+        metadata.push(`Total triangles: ${modelData.triangleCount}`);
+      }
+
+      const overallBounds = modelData.modelBounds ?? modelData.bounds;
+
+      if (overallBounds?.min && overallBounds.max) {
         metadata.push(
-          `Overall model bounds: minimum ${modelData.modelBounds.min.join(", ")}, maximum ${modelData.modelBounds.max.join(", ")}`,
+          `Overall model bounds: minimum ${overallBounds.min.join(", ")}, maximum ${overallBounds.max.join(", ")}`,
         );
       }
 
       for (const mesh of modelData.meshes ?? []) {
-        metadata.push(
-          `Mesh: ${mesh.name}; primitives: ${mesh.primitiveCount}; vertices: ${mesh.vertexCount}; materials: ${mesh.materials.join(", ") || "none"}`,
-        );
+        const meshDetails = [
+          `Mesh: ${mesh.name}`,
+          `vertices: ${mesh.vertexCount ?? mesh.vertices ?? 0}`,
+        ];
 
-        if (mesh.bounds.min && mesh.bounds.max) {
+        if (mesh.primitiveCount !== undefined) {
+          meshDetails.push(`primitives: ${mesh.primitiveCount}`);
+        }
+
+        if (mesh.triangleCount !== undefined || mesh.triangles !== undefined) {
+          meshDetails.push(
+            `triangles: ${mesh.triangleCount ?? mesh.triangles}`,
+          );
+        }
+
+        meshDetails.push(`materials: ${mesh.materials?.join(", ") || "none"}`);
+
+        metadata.push(meshDetails.join("; "));
+
+        if (mesh.bounds?.min && mesh.bounds.max) {
           metadata.push(
             `Mesh bounds: minimum ${mesh.bounds.min.join(", ")}, maximum ${mesh.bounds.max.join(", ")}`,
           );
