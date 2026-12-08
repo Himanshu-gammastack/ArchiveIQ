@@ -5,7 +5,11 @@ import { ThemeProvider } from "@/components/theme-provider";
 
 export const metadata: Metadata = {
   title: "ArchiveIQ",
-  description: "Intelligent architectural project discovery",
+  description: "Intelligent architectural project discovery",  
+  icons: {
+    icon: "/ArchiveIQ-logo.png",
+    apple: "/ArchiveIQ-logo.png", // Optional: for iOS home screen bookmarks
+  },
 };
 
 const geistSans = Geist({

@@ -4,6 +4,7 @@ import { requireRole } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import ThemeToggle from "@/components/theme-toggle";
 import DeleteProjectButton from "@/components/admin/delete-project-button";
+import Image from "next/image";
 
 type PageProps = {
   params: Promise<{ projectId: string }>;
@@ -81,11 +82,20 @@ export default async function ProjectDetailsPage({ params }: PageProps) {
     }),
   );
 
-  return (
+    return (
     <main className="min-h-screen bg-(--app-bg) p-6 text-(--app-text) md:p-8">
       <header className="flex items-center justify-between border-b border-(--border) pb-6">
-        <Link href="/admin" className="text-2xl font-bold">
-          Archive<span className="text-red-500">IQ</span>
+        <Link href="/admin" className="flex items-center gap-2.5 text-2xl font-bold">
+          <Image
+            src="/ArchiveIQ-logo.png"
+            alt="ArchiveIQ Logo"
+            width={20}
+            height={20}
+            className="h-8 w-auto object-contain"
+          />
+          <span>
+            Archive<span className="text-red-500">IQ</span>
+          </span>
         </Link>
 
         <ThemeToggle />

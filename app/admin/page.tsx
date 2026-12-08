@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import ThemeToggle from "@/components/theme-toggle";
 import CreateProjectModal from "@/components/admin/create-project-modal";
 import Link from "next/link";
+import Image from "next/image";
 
 function StatusBadge({ status }: { status: string }) {
   const styles: Record<string, string> = {
@@ -60,9 +61,18 @@ export default async function AdminDashboard() {
     <main className="min-h-screen bg-(--app-bg) p-6 text-(--app-text) transition-colors duration-200 md:p-8">
       {/* Header */}
       <header className="flex items-center justify-between border-b border-(--border) pb-6">
-        <h1 className="text-2xl font-bold">
-          Archive<span className="text-red-500">IQ</span>
-        </h1>
+        <div className="flex items-center gap-2 text-2xl font-bold">
+          <Image
+            src="/ArchiveIQ-logo.png"
+            alt="ArchiveIQ Logo"
+            width={20}
+            height={20}
+            className="h-8 w-auto object-contain"
+          />
+          <span>
+            Archive<span className="text-red-500">IQ</span>
+          </span>
+        </div>
 
         <ThemeToggle />
       </header>
