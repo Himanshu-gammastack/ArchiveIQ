@@ -1,7 +1,12 @@
-
 import dotenv from "dotenv";
 import { Pool } from "pg";
 import { createClient } from "@supabase/supabase-js";
+import { rm } from "node:fs/promises";
+
+import { downloadProjectFiles } from "./lib/download-project-files";
+import { extractProjectFiles } from "./lib/extract-project-files";
+import { buildProjectAnalysisInput } from "./lib/build-project-analysis-input";
+import { analyzeProjectWithGemini } from "./lib/gemini-project-analyzer";
 
 dotenv.config({ path: ".env.local" });
 
@@ -28,13 +33,16 @@ const supabase = createClient(supabaseUrl, supabaseSecretKey, {
 const BUCKET = "archiveiq-projects";
 
 async function processProject() {
+  let temporaryDirectory: string | undefined;
+
   try {
     console.log("Checking project processing queue...");
 
-    const result = await pool.query(
-      "SELECT * FROM pgmq.read($1, $2, $3)",
-      ["project_processing", 300, 1],
-    );
+    const result = await pool.query("SELECT * FROM pgmq.read($1, $2, $3)", [
+      "project_processing",
+      900,
+      1,
+    ]);
 
     if (result.rows.length === 0) {
       console.log("No pending jobs.");
@@ -44,9 +52,7 @@ async function processProject() {
     const job = result.rows[0];
 
     const message =
-      typeof job.message === "string"
-        ? JSON.parse(job.message)
-        : job.message;
+      typeof job.message === "string" ? JSON.parse(job.message) : job.message;
 
     const projectId = message.project_id;
 
@@ -56,7 +62,7 @@ async function processProject() {
 
     console.log("Processing project:", projectId);
 
-    // Fetch project information
+    // 1. Fetch project
     const { data: project, error: projectError } = await supabase
       .from("projects")
       .select("*")
@@ -64,16 +70,14 @@ async function processProject() {
       .single();
 
     if (projectError || !project) {
-      throw new Error(
-        projectError?.message || "Project not found.",
-      );
+      throw new Error(projectError?.message || "Project not found.");
     }
 
     console.log("Project:", project.name);
-    console.log("Storage path:", project.storage_path);
 
-    // Fetch all uploaded files, including pagination
-    const allFiles = [];
+    // 2. Fetch all uploaded files
+    const allFiles: { name: string }[] = [];
+
     const limit = 100;
     let offset = 0;
 
@@ -89,9 +93,7 @@ async function processProject() {
         throw new Error(storageError.message);
       }
 
-      const actualFiles = (files || []).filter(
-        (file) => file.id !== null,
-      );
+      const actualFiles = (files || []).filter((file) => file.id !== null);
 
       allFiles.push(...actualFiles);
 
@@ -106,19 +108,87 @@ async function processProject() {
       throw new Error("Project has no uploaded files.");
     }
 
-    console.log(`Found ${allFiles.length} file(s):`);
+    console.log(`Found ${allFiles.length} file(s).`);
 
-    for (const file of allFiles) {
-      console.log("-", file.name);
+    // 3. Download all project files
+    const downloaded = await downloadProjectFiles(
+      supabase,
+      project.storage_path,
+      allFiles,
+    );
+
+    temporaryDirectory = downloaded.directory;
+
+    console.log("All files downloaded successfully.");
+
+    // 4. Extract and analyse each file
+    const extractionResults = await extractProjectFiles(
+      downloaded.files,
+      downloaded.directory,
+    );
+
+    // Build one consolidated input for the entire project.
+    const analysisInput = buildProjectAnalysisInput(
+      project,
+      downloaded.files,
+      extractionResults,
+    );
+
+    console.log("\nStarting Gemini project analysis...");
+
+    // Analyze all project files together.
+    const projectAnalysis = await analyzeProjectWithGemini(analysisInput);
+
+    console.log("\n========== GEMINI PROJECT ANALYSIS ==========");
+    console.log(JSON.stringify(projectAnalysis, null, 2));
+
+    // 5. Display consolidated results
+    console.log("\n========== EXTRACTION SUMMARY ==========");
+
+    for (const item of extractionResults) {
+      console.log({
+        file: item.fileName,
+        category: item.category,
+        status: item.extractionStatus,
+        error: item.error,
+      });
     }
 
-    console.log("Project files retrieved successfully.");
+    const completed = extractionResults.filter(
+      (item) => item.extractionStatus === "completed",
+    ).length;
 
-    // Do not acknowledge/delete the queue message yet.
-    // We'll acknowledge it only after the complete pipeline succeeds.
+    const failed = extractionResults.filter(
+      (item) => item.extractionStatus === "failed",
+    ).length;
+
+    const unsupported = extractionResults.filter(
+      (item) => item.extractionStatus === "unsupported",
+    ).length;
+
+    console.log({
+      total: extractionResults.length,
+      completed,
+      failed,
+      unsupported,
+    });
+
+    console.log("\nProject extraction finished.");
+
+    // We'll pass extractionResults to Gemini in the next stage.
+    // Do not delete the queue message yet.
   } catch (error) {
     console.error("Project processing failed:", error);
   } finally {
+    if (temporaryDirectory) {
+      await rm(temporaryDirectory, {
+        recursive: true,
+        force: true,
+      });
+
+      console.log("Temporary files cleaned up.");
+    }
+
     await pool.end();
   }
 }

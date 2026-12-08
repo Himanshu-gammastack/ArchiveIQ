@@ -1,8 +1,6 @@
-
 import path from "node:path";
 
 import { extractPDF } from "./pdf-extractor";
-import { extractImage } from "./image-extractor";
 import { extractDXF } from "./dxf-extractor";
 import { extractGLTF } from "./gltf-extractor";
 import { extractOBJ } from "./obj-extractor";
@@ -32,18 +30,18 @@ export async function extractProjectFile(
 
     switch (extension) {
       case ".pdf":
-        extractedData = await extractPDF(filePath);
+        extractedData = await extractPDF(filePath, outputDirectory);
         break;
 
       case ".png":
       case ".jpg":
       case ".jpeg":
       case ".webp":
-        extractedData = await extractImage(filePath, outputDirectory);
+        extractedData = null;
         break;
 
       case ".dxf":
-        extractedData = await extractDXF(filePath);
+        extractedData = await extractDXF(filePath, outputDirectory);
         break;
 
       case ".glb":
@@ -80,9 +78,7 @@ export async function extractProjectFile(
       category,
       extractionStatus: "failed",
       error:
-        error instanceof Error
-          ? error.message
-          : "Unknown extraction error",
+        error instanceof Error ? error.message : "Unknown extraction error",
     };
   }
 }
