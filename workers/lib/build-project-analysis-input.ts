@@ -1,4 +1,3 @@
-
 import path from "node:path";
 import type { ExtractedProjectFile } from "../extractors";
 
@@ -62,7 +61,7 @@ export function buildProjectAnalysisInput(
     }
 
     const originalFile = downloadedFiles.find(
-      (file) => file.name === result.fileName
+      (file) => file.name === result.fileName,
     );
 
     if (!originalFile) {
@@ -130,19 +129,12 @@ export function buildProjectAnalysisInput(
 
       const metadata: string[] = [];
 
-      if (
-        typeof cadData.units === "number" &&
-        DXF_UNITS[cadData.units]
-      ) {
-        metadata.push(
-          `Drawing units are ${DXF_UNITS[cadData.units]}.`
-        );
+      if (typeof cadData.units === "number" && DXF_UNITS[cadData.units]) {
+        metadata.push(`Drawing units are ${DXF_UNITS[cadData.units]}.`);
       }
 
       if (cadData.layers?.length) {
-        metadata.push(
-          `Drawing layers include ${cadData.layers.join(", ")}.`
-        );
+        metadata.push(`Drawing layers include ${cadData.layers.join(", ")}.`);
       }
 
       if (cadData.textLabels?.length) {
@@ -161,7 +153,72 @@ export function buildProjectAnalysisInput(
       }
     }
 
-    // 3D model metadata and rendered views will be added next.
+    if (result.category === "3d") {
+      const modelData = result.extractedData as {
+        nodeCount?: number;
+        meshCount?: number;
+        materialCount?: number;
+        materials?: string[];
+        meshes?: {
+          name: string;
+          primitiveCount: number;
+          vertexCount: number;
+          materials: string[];
+          bounds: {
+            min: number[] | null;
+            max: number[] | null;
+          };
+        }[];
+        modelBounds?: {
+          min: number[] | null;
+          max: number[] | null;
+        };
+        renderedViews?: {
+          name: string;
+          imagePath: string;
+          mimeType: string;
+        }[];
+      };
+
+      const metadata: string[] = [];
+
+      metadata.push(`Nodes: ${modelData.nodeCount ?? 0}`);
+      metadata.push(`Meshes: ${modelData.meshCount ?? 0}`);
+      metadata.push(`Materials: ${modelData.materialCount ?? 0}`);
+
+      if (modelData.modelBounds?.min && modelData.modelBounds.max) {
+        metadata.push(
+          `Overall model bounds: minimum ${modelData.modelBounds.min.join(", ")}, maximum ${modelData.modelBounds.max.join(", ")}`,
+        );
+      }
+
+      for (const mesh of modelData.meshes ?? []) {
+        metadata.push(
+          `Mesh: ${mesh.name}; primitives: ${mesh.primitiveCount}; vertices: ${mesh.vertexCount}; materials: ${mesh.materials.join(", ") || "none"}`,
+        );
+
+        if (mesh.bounds.min && mesh.bounds.max) {
+          metadata.push(
+            `Mesh bounds: minimum ${mesh.bounds.min.join(", ")}, maximum ${mesh.bounds.max.join(", ")}`,
+          );
+        }
+      }
+
+      if (modelData.materials?.length) {
+        metadata.push(`Material names: ${modelData.materials.join(", ")}`);
+      }
+
+      if (metadata.length) {
+        extractedText.push(metadata.join("\n"));
+      }
+
+      for (const view of modelData.renderedViews ?? []) {
+        mediaFiles.push({
+          filePath: view.imagePath,
+          mimeType: view.mimeType,
+        });
+      }
+    }
   }
 
   return {

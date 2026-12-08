@@ -46,7 +46,7 @@ export async function extractProjectFile(
 
       case ".glb":
       case ".gltf":
-        extractedData = await extractGLTF(filePath);
+        extractedData = await extractGLTF(filePath, outputDirectory);
         break;
 
       case ".obj":

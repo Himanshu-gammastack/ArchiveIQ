@@ -421,6 +421,24 @@ export async function extractDXF(
     path.parse(filePath).name,
   );
 
+  const layerEntityCounts: Record<string, Record<string, number>> = {};
+
+  for (const entity of dxf.entities ?? []) {
+    const layer = entity.layer || "0";
+    const type = entity.type || "UNKNOWN";
+
+    if (!layerEntityCounts[layer]) {
+      layerEntityCounts[layer] = {};
+    }
+
+    layerEntityCounts[layer][type] = (layerEntityCounts[layer][type] || 0) + 1;
+  }
+
+  console.log(
+    "ENTITY COUNTS BY LAYER:",
+    JSON.stringify(layerEntityCounts, null, 2),
+  );
+
   console.log("DXF drawing rendered:", imagePath);
 
   return {
