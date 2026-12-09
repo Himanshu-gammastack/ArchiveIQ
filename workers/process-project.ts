@@ -1,5 +1,5 @@
 import dotenv from "dotenv";
-import { Pool } from "pg";
+import { Pool, type PoolClient } from "pg";
 import { createClient } from "@supabase/supabase-js";
 import { rm } from "node:fs/promises";
 
@@ -36,7 +36,13 @@ const BUCKET = "archiveiq-projects";
 async function processProject() {
   let temporaryDirectory: string | undefined;
   let projectId: string | undefined;
+  let queueMessageId: number | undefined;
+  let deliveryCount = 0;
   let processingCompleted = false;
+  let projectLockClient: PoolClient | undefined;
+  let projectLockAcquired = false;
+
+  const MAX_ATTEMPTS = 3;
 
   try {
     console.log("Checking project processing queue...");
@@ -53,6 +59,14 @@ async function processProject() {
     }
 
     const job = result.rows[0];
+    queueMessageId = Number(job.msg_id);
+    deliveryCount = Number(job.read_ct);
+
+    if (!Number.isInteger(queueMessageId) || !Number.isInteger(deliveryCount)) {
+      throw new Error("Invalid queue message ID or delivery count.");
+    }
+
+    console.log(`Delivery attempt: ${deliveryCount}/${MAX_ATTEMPTS}`);
 
     const message =
       typeof job.message === "string" ? JSON.parse(job.message) : job.message;
@@ -71,6 +85,34 @@ async function processProject() {
       throw new Error("Queue message ID is missing.");
     }
 
+    // Acquire a PostgreSQL session-level lock for this project.
+    projectLockClient = await pool.connect();
+
+    const lockResult = await projectLockClient.query(
+      "SELECT pg_try_advisory_lock(hashtextextended($1, 0)) AS locked",
+      [projectId],
+    );
+
+    projectLockAcquired = lockResult.rows[0]?.locked === true;
+
+    if (!projectLockAcquired) {
+      console.log(
+        "Another worker is already processing this project. Skipping duplicate job.",
+      );
+
+      const ackResult = await pool.query(
+        "SELECT pgmq.delete($1::text, $2::bigint) AS deleted",
+        ["project_processing", job.msg_id],
+      );
+
+      if (!ackResult.rows[0]?.deleted) {
+        throw new Error("Failed to acknowledge duplicate queue message.");
+      }
+
+      console.log("Duplicate queue message acknowledged.");
+      return;
+    }
+
     console.log("Processing project:", projectId);
 
     // 1. Fetch project
@@ -86,7 +128,29 @@ async function processProject() {
 
     console.log("Project:", project.name);
 
-    // 2. Mark project as processing
+    // Skip duplicate jobs for projects already completed.
+    if (project.processing_status === "completed") {
+      console.log("Project is already completed. Skipping duplicate job.");
+
+      // Prevent the catch block from changing completed to failed
+      // if queue acknowledgement itself encounters an error.
+      processingCompleted = true;
+
+      const ackResult = await pool.query(
+        "SELECT pgmq.delete($1::text, $2::bigint) AS deleted",
+        ["project_processing", job.msg_id],
+      );
+
+      if (!ackResult.rows[0]?.deleted) {
+        throw new Error("Failed to acknowledge duplicate queue message.");
+      }
+
+      console.log("Duplicate queue message acknowledged. Skipping project.");
+
+      return;
+    }
+
+    // Mark project as processing
     const { error: statusError } = await supabase
       .from("projects")
       .update({ processing_status: "processing" })
@@ -251,29 +315,75 @@ async function processProject() {
   } catch (error) {
     console.error("\nProject processing failed:", error);
 
-    // Leave the queue message unacknowledged so it can be retried.
-    if (projectId && !processingCompleted) {
-      try {
-        const { error: statusError } = await supabase
-          .from("projects")
-          .update({ processing_status: "failed" })
-          .eq("id", projectId);
+    // Do not treat a queue acknowledgement failure as a project failure.
+    if (processingCompleted) {
+      console.error(
+        "Project processing succeeded. Queue acknowledgement can be retried.",
+      );
+    } else {
+      // Mark the project as failed.
+      if (projectId) {
+        try {
+          const { error: statusError } = await supabase
+            .from("projects")
+            .update({ processing_status: "failed" })
+            .eq("id", projectId);
 
-        if (statusError) {
-          console.error(
-            "Could not mark project as failed:",
-            statusError.message,
-          );
-        } else {
-          console.log("Project marked as failed.");
+          if (statusError) {
+            console.error(
+              "Could not mark project as failed:",
+              statusError.message,
+            );
+          } else {
+            console.log("Project marked as failed.");
+          }
+        } catch (statusError) {
+          console.error("Failed to update project status:", statusError);
         }
-      } catch (statusError) {
-        console.error("Failed to update project status:", statusError);
+      }
+
+      // Archive permanently failing messages after the maximum attempts.
+      if (queueMessageId && deliveryCount >= MAX_ATTEMPTS) {
+        try {
+          console.log(
+            `Maximum attempts (${MAX_ATTEMPTS}) reached. Archiving message...`,
+          );
+
+          const archiveResult = await pool.query(
+            "SELECT pgmq.archive($1::text, $2::bigint) AS archived",
+            ["project_processing", queueMessageId],
+          );
+
+          if (archiveResult.rows[0]?.archived) {
+            console.log("Failed message moved to queue archive.");
+          } else {
+            console.error("Queue message could not be archived.");
+          }
+        } catch (archiveError) {
+          console.error("Failed to archive queue message:", archiveError);
+        }
+      } else {
+        console.log(
+          `Message will be available for retry after its visibility timeout.`,
+        );
       }
     }
-
-    process.exitCode = 1;
   } finally {
+    if (projectLockClient) {
+      try {
+        if (projectLockAcquired && projectId) {
+          await projectLockClient.query(
+            "SELECT pg_advisory_unlock(hashtextextended($1, 0))",
+            [projectId],
+          );
+
+          console.log("Project processing lock released.");
+        }
+      } finally {
+        projectLockClient.release();
+      }
+    }
+    
     if (temporaryDirectory) {
       await rm(temporaryDirectory, {
         recursive: true,
@@ -283,9 +393,56 @@ async function processProject() {
       console.log("Temporary files cleaned up.");
     }
 
-    await pool.end();
     processingCompleted = true;
   }
 }
 
-processProject();
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+let isShuttingDown = false;
+
+process.on("SIGINT", () => {
+  console.log("\nShutdown requested (SIGINT)...");
+  isShuttingDown = true;
+});
+
+process.on("SIGTERM", () => {
+  console.log("\nShutdown requested (SIGTERM)...");
+  isShuttingDown = true;
+});
+
+async function runWorker() {
+  console.log("====================================");
+  console.log("ArchiveIQ Project Worker Started");
+  console.log("Queue: project_processing");
+  console.log("Polling interval: 5 seconds");
+  console.log("Press Ctrl+C to stop.");
+  console.log("====================================\n");
+
+  try {
+    while (!isShuttingDown) {
+      try {
+        await processProject();
+      } catch (error) {
+        console.error("Unexpected worker error:", error);
+      }
+
+      if (!isShuttingDown) {
+        await sleep(5000);
+      }
+    }
+  } finally {
+    console.log("\nClosing database connections...");
+
+    await pool.end();
+
+    console.log("ArchiveIQ worker stopped.");
+  }
+}
+
+runWorker().catch((error) => {
+  console.error("Worker startup failed:", error);
+  process.exitCode = 1;
+});
