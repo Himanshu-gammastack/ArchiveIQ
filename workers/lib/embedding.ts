@@ -31,34 +31,7 @@ async function getExtractor(): Promise<EmbeddingPipeline> {
 export function buildProjectEmbeddingText(
   analysis: NormalizedProjectAnalysis
 ): string {
-  const { parameters, design_description } = analysis;
-
-  const lines = [
-    "Architectural project",
-    `Plot length: ${parameters.plot.length ?? "Unknown"} feet`,
-    `Plot width: ${parameters.plot.width ?? "Unknown"} feet`,
-    `Built-up area: ${parameters.area ?? "Unknown"} square feet`,
-    `Bedrooms: ${parameters.bedrooms ?? "Unknown"}`,
-    `Toilets: ${parameters.toilets ?? "Unknown"}`,
-    `Floors: ${parameters.floors ?? "Unknown"}`,
-    `Vastu compliant: ${
-      parameters.vastu_compliant === null
-        ? "Unknown"
-        : parameters.vastu_compliant
-          ? "Yes"
-          : "No"
-    }`,
-    `Parking: ${
-      parameters.parking === null
-        ? "Unknown"
-        : parameters.parking
-          ? "Yes"
-          : "No"
-    }`,
-    `Design description: ${design_description || "Not available"}`,
-  ];
-
-  return lines.join("\n");
+  return analysis.design_description.trim();
 }
 
 /**
@@ -102,12 +75,38 @@ export async function generateEmbedding(text: string): Promise<number[]> {
 }
 
 /**
- * Generates the single embedding stored for an entire project.
+ * Generates one embedding for the project's design description.
+ * Returns null when no design description is available.
  */
 export async function generateProjectEmbedding(
   analysis: NormalizedProjectAnalysis
-): Promise<number[]> {
+): Promise<number[] | null> {
   const embeddingText = buildProjectEmbeddingText(analysis);
 
+  if (!embeddingText.trim()) {
+    console.log(
+      "Design description is empty. Skipping project embedding."
+    );
+
+    return null;
+  }
+
   return generateEmbedding(embeddingText);
+}
+
+/**
+ * Generates an embedding for the descriptive part of a search query.
+ * Uses exactly the same BGE-M3 pipeline as project embeddings.
+ */
+export async function generateSearchQueryEmbedding(
+  semanticQuery: string
+): Promise<number[] | null> {
+  const cleanedQuery = semanticQuery.trim();
+
+  // Hard-filter-only searches do not need semantic embeddings.
+  if (!cleanedQuery) {
+    return null;
+  }
+
+  return generateEmbedding(cleanedQuery);
 }

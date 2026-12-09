@@ -229,12 +229,18 @@ async function processProject() {
     console.log("\n========== GEMINI PROJECT ANALYSIS ==========");
     console.log(JSON.stringify(projectAnalysis, null, 2));
 
-    // 8. Generate ONE embedding for the consolidated project
+    // 8. Generate embedding from the design description
     console.log("\nGenerating project embedding...");
 
     const embedding = await generateProjectEmbedding(projectAnalysis);
 
-    console.log(`Project embedding generated. Dimensions: ${embedding.length}`);
+    if (embedding) {
+      console.log(
+        `Project embedding generated. Dimensions: ${embedding.length}`,
+      );
+    } else {
+      console.log("No design description. Embedding will be NULL.");
+    }
 
     // 9. Save consolidated analysis and embedding
     console.log("\nSaving project analysis to database...");
@@ -244,7 +250,7 @@ async function processProject() {
       .update({
         parameters: projectAnalysis.parameters,
         design_description: projectAnalysis.design_description,
-        embedding: JSON.stringify(embedding),
+        embedding: embedding ? JSON.stringify(embedding) : null,
       })
       .eq("project_id", projectId)
       .select("project_id")
@@ -383,7 +389,7 @@ async function processProject() {
         projectLockClient.release();
       }
     }
-    
+
     if (temporaryDirectory) {
       await rm(temporaryDirectory, {
         recursive: true,
