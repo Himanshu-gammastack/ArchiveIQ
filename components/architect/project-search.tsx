@@ -3,7 +3,22 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { Search, Loader2, FolderOpen } from "lucide-react";
+import {
+  Search,
+  Loader2,
+  FolderOpen,
+  SlidersHorizontal,
+  MessageSquareText,
+} from "lucide-react";
+
+type SearchMode = "filters" | "natural";
+
+interface SearchFilter {
+  field: string;
+  operator: string;
+  value: number | boolean;
+  value_to?: number;
+}
 
 interface SearchResult {
   project_id: string;
@@ -26,37 +41,152 @@ interface SearchResult {
 }
 
 interface SearchResponse {
-  query: string;
+  mode: SearchMode;
+  query: string | null;
   parsed_query: {
-    filters: Array<{
-      field: string;
-      operator: string;
-      value: number | boolean;
-      value_to?: number;
-    }>;
+    filters: SearchFilter[];
     semantic_query: string;
   };
   count: number;
   results: SearchResult[];
 }
 
+interface FilterValues {
+  areaMin: string;
+  areaMax: string;
+  plotLength: string;
+  plotWidth: string;
+  bedrooms: string;
+  toilets: string;
+  floors: string;
+  vastu: string;
+  parking: string;
+}
+
+const INITIAL_FILTERS: FilterValues = {
+  areaMin: "",
+  areaMax: "",
+  plotLength: "",
+  plotWidth: "",
+  bedrooms: "",
+  toilets: "",
+  floors: "",
+  vastu: "",
+  parking: "",
+};
+
 export default function ProjectSearch() {
+  const [mode, setMode] = useState<SearchMode>("filters");
   const [query, setQuery] = useState("");
+  const [filters, setFilters] = useState<FilterValues>(INITIAL_FILTERS);
+
   const [results, setResults] = useState<SearchResult[]>([]);
   const [parsedQuery, setParsedQuery] =
     useState<SearchResponse["parsed_query"] | null>(null);
+
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [hasSearched, setHasSearched] = useState(false);
 
-  async function handleSearch(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  function updateFilter(field: keyof FilterValues, value: string) {
+    setFilters((previous) => ({
+      ...previous,
+      [field]: value,
+    }));
+  }
 
-    if (!query.trim()) return;
+  function clearSearchState() {
+    setResults([]);
+    setParsedQuery(null);
+    setError("");
+    setHasSearched(false);
+  }
 
+  function buildFilters(): SearchFilter[] {
+    const searchFilters: SearchFilter[] = [];
+
+    const areaMin = filters.areaMin.trim()
+      ? Number(filters.areaMin)
+      : null;
+
+    const areaMax = filters.areaMax.trim()
+      ? Number(filters.areaMax)
+      : null;
+
+    // Area can have a minimum, maximum, or both.
+    if (areaMin !== null && areaMax !== null) {
+      searchFilters.push({
+        field: "area",
+        operator: "between",
+        value: areaMin,
+        value_to: areaMax,
+      });
+    } else if (areaMin !== null) {
+      searchFilters.push({
+        field: "area",
+        operator: "gte",
+        value: areaMin,
+      });
+    } else if (areaMax !== null) {
+      searchFilters.push({
+        field: "area",
+        operator: "lte",
+        value: areaMax,
+      });
+    }
+
+    // Exact numeric filters.
+    const exactFields: Array<{
+      input: keyof FilterValues;
+      field: string;
+    }> = [
+      { input: "plotLength", field: "plot.length" },
+      { input: "plotWidth", field: "plot.width" },
+      { input: "bedrooms", field: "bedrooms" },
+      { input: "toilets", field: "toilets" },
+      { input: "floors", field: "floors" },
+    ];
+
+    for (const item of exactFields) {
+      const rawValue = filters[item.input].trim();
+
+      if (rawValue !== "") {
+        searchFilters.push({
+          field: item.field,
+          operator: "eq",
+          value: Number(rawValue),
+        });
+      }
+    }
+
+    // Boolean filters.
+    if (filters.vastu !== "") {
+      searchFilters.push({
+        field: "vastu_compliant",
+        operator: "eq",
+        value: filters.vastu === "yes",
+      });
+    }
+
+    if (filters.parking !== "") {
+      searchFilters.push({
+        field: "parking",
+        operator: "eq",
+        value: filters.parking === "yes",
+      });
+    }
+
+    return searchFilters;
+  }
+
+  async function executeSearch(
+    requestBody: Record<string, unknown>
+  ) {
     setLoading(true);
     setError("");
     setResults([]);
     setParsedQuery(null);
+    setHasSearched(false);
 
     try {
       const response = await fetch("/api/search", {
@@ -65,7 +195,7 @@ export default function ProjectSearch() {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          query: query.trim(),
+          ...requestBody,
           limit: 20,
           offset: 0,
         }),
@@ -77,8 +207,11 @@ export default function ProjectSearch() {
         throw new Error(data.error || "Search failed.");
       }
 
-      setResults(data.results || []);
-      setParsedQuery(data.parsed_query);
+      const searchData = data as SearchResponse;
+
+      setResults(searchData.results || []);
+      setParsedQuery(searchData.parsed_query);
+      setHasSearched(true);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Something went wrong."
@@ -88,58 +221,311 @@ export default function ProjectSearch() {
     }
   }
 
+  async function handleFilterSearch(
+    event: React.FormEvent<HTMLFormElement>
+  ) {
+    event.preventDefault();
+
+    const searchFilters = buildFilters();
+
+    if (searchFilters.length === 0) {
+      setError("Please select at least one search filter.");
+      return;
+    }
+
+    const invalidNumber = searchFilters.some(
+      (filter) =>
+        typeof filter.value === "number" &&
+        (!Number.isFinite(filter.value) || filter.value < 0)
+    );
+
+    if (invalidNumber) {
+      setError("Please enter valid non-negative numbers.");
+      return;
+    }
+
+    if (
+      filters.areaMin &&
+      filters.areaMax &&
+      Number(filters.areaMin) >= Number(filters.areaMax)
+    ) {
+      setError("Maximum area must be greater than minimum area.");
+      return;
+    }
+
+    await executeSearch({
+      mode: "filters",
+      filters: searchFilters,
+    });
+  }
+
+  async function handleNaturalSearch(
+    event: React.FormEvent<HTMLFormElement>
+  ) {
+    event.preventDefault();
+
+    if (!query.trim()) return;
+
+    await executeSearch({
+      mode: "natural",
+      query: query.trim(),
+    });
+  }
+
+  function changeMode(nextMode: SearchMode) {
+    setMode(nextMode);
+    clearSearchState();
+  }
+
   return (
     <section className="mt-10">
+      {/* Header */}
       <div>
         <h3 className="text-xl font-semibold">Find Projects</h3>
         <p className="mt-1 text-sm text-(--muted-text)">
-          Describe the architectural project you're looking for.
+          Discover architectural projects using filters or natural language.
         </p>
       </div>
 
-      <form onSubmit={handleSearch} className="mt-5">
-        <div className="flex flex-col gap-3 rounded-xl border border-(--border) bg-(--surface) p-3 sm:flex-row">
-          <div className="flex flex-1 items-center gap-3 px-2">
-            <Search className="h-5 w-5 shrink-0 text-(--muted-text)" />
+      {/* Search mode selector */}
+      <div className="mt-5 inline-flex rounded-xl border border-(--border) bg-(--surface) p-1">
+        <button
+          type="button"
+          onClick={() => changeMode("filters")}
+          className={`flex items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-medium transition ${
+            mode === "filters"
+              ? "bg-red-600 text-white"
+              : "text-(--muted-text) hover:bg-(--surface-secondary)"
+          }`}
+        >
+          <SlidersHorizontal className="h-4 w-4" />
+          Filters
+        </button>
 
-            <input
-              type="text"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="e.g. Find a 3 bedroom house with modern minimal design..."
-              className="w-full bg-transparent py-2 text-sm text-(--app-text) outline-none placeholder:text-(--muted-text)"
+        <button
+          type="button"
+          onClick={() => changeMode("natural")}
+          className={`flex items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-medium transition ${
+            mode === "natural"
+              ? "bg-red-600 text-white"
+              : "text-(--muted-text) hover:bg-(--surface-secondary)"
+          }`}
+        >
+          <MessageSquareText className="h-4 w-4" />
+          Natural Language
+        </button>
+      </div>
+
+      {/* Filter search */}
+      {mode === "filters" && (
+        <form
+          onSubmit={handleFilterSearch}
+          className="mt-5 rounded-xl border border-(--border) bg-(--surface) p-5"
+        >
+          <div>
+            <h4 className="font-semibold">Project Parameters</h4>
+            <p className="mt-1 text-sm text-(--muted-text)">
+              Select the parameters you want. Leave fields empty to ignore them.
+            </p>
+          </div>
+
+          {/* Area */}
+          <div className="mt-6">
+            <label className="mb-2 block text-sm font-medium">
+              Area (sq ft)
+            </label>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <input
+                type="number"
+                min="0"
+                step="any"
+                value={filters.areaMin}
+                onChange={(event) =>
+                  updateFilter("areaMin", event.target.value)
+                }
+                placeholder="Minimum area"
+                className="w-full rounded-lg border border-(--border) bg-transparent px-3 py-3 text-sm text-(--app-text) outline-none focus:border-red-500"
+              />
+
+              <input
+                type="number"
+                min="0"
+                step="any"
+                value={filters.areaMax}
+                onChange={(event) =>
+                  updateFilter("areaMax", event.target.value)
+                }
+                placeholder="Maximum area"
+                className="w-full rounded-lg border border-(--border) bg-transparent px-3 py-3 text-sm text-(--app-text) outline-none focus:border-red-500"
+              />
+            </div>
+          </div>
+
+          {/* Bedrooms, toilets, floors */}
+          <div className="mt-5 grid gap-4 sm:grid-cols-3">
+            <FilterSelect
+              label="Bedrooms"
+              value={filters.bedrooms}
+              onChange={(value) => updateFilter("bedrooms", value)}
+              options={["1", "2", "3", "4", "5", "6"]}
+            />
+
+            <FilterSelect
+              label="Toilets"
+              value={filters.toilets}
+              onChange={(value) => updateFilter("toilets", value)}
+              options={["1", "2", "3", "4", "5", "6"]}
+            />
+
+            <FilterSelect
+              label="Floors"
+              value={filters.floors}
+              onChange={(value) => updateFilter("floors", value)}
+              options={["1", "2", "3", "4", "5"]}
             />
           </div>
 
-          <button
-            type="submit"
-            disabled={loading || !query.trim()}
-            className="flex items-center justify-center gap-2 rounded-lg bg-red-600 px-6 py-3 text-sm font-medium text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {loading ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin" />
-                Searching...
-              </>
-            ) : (
-              <>
-                <Search className="h-4 w-4" />
-                Search
-              </>
-            )}
-          </button>
-        </div>
-      </form>
+          {/* Plot dimensions */}
+          <div className="mt-5">
+            <label className="mb-2 block text-sm font-medium">
+              Plot Dimensions (ft)
+            </label>
 
+            <div className="grid gap-3 sm:grid-cols-2">
+              <input
+                type="number"
+                min="0"
+                step="any"
+                value={filters.plotLength}
+                onChange={(event) =>
+                  updateFilter("plotLength", event.target.value)
+                }
+                placeholder="Plot length"
+                className="w-full rounded-lg border border-(--border) bg-transparent px-3 py-3 text-sm text-(--app-text) outline-none focus:border-red-500"
+              />
+
+              <input
+                type="number"
+                min="0"
+                step="any"
+                value={filters.plotWidth}
+                onChange={(event) =>
+                  updateFilter("plotWidth", event.target.value)
+                }
+                placeholder="Plot width"
+                className="w-full rounded-lg border border-(--border) bg-transparent px-3 py-3 text-sm text-(--app-text) outline-none focus:border-red-500"
+              />
+            </div>
+          </div>
+
+          {/* Boolean filters */}
+          <div className="mt-5 grid gap-4 sm:grid-cols-2">
+            <FilterSelect
+              label="Vastu Compliance"
+              value={filters.vastu}
+              onChange={(value) => updateFilter("vastu", value)}
+              options={["yes", "no"]}
+              optionLabels={["Yes", "No"]}
+            />
+
+            <FilterSelect
+              label="Parking"
+              value={filters.parking}
+              onChange={(value) => updateFilter("parking", value)}
+              options={["yes", "no"]}
+              optionLabels={["Available", "Not available"]}
+            />
+          </div>
+
+          <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                setFilters(INITIAL_FILTERS);
+                clearSearchState();
+              }}
+              className="rounded-lg border border-(--border) px-4 py-3 text-sm font-medium text-(--muted-text) transition hover:bg-(--surface-secondary)"
+            >
+              Clear filters
+            </button>
+
+            <button
+              type="submit"
+              disabled={loading}
+              className="flex items-center justify-center gap-2 rounded-lg bg-red-600 px-6 py-3 text-sm font-medium text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {loading ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Searching...
+                </>
+              ) : (
+                <>
+                  <Search className="h-4 w-4" />
+                  Search Projects
+                </>
+              )}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* Natural language search */}
+      {mode === "natural" && (
+        <form onSubmit={handleNaturalSearch} className="mt-5">
+          <div className="flex flex-col gap-3 rounded-xl border border-(--border) bg-(--surface) p-3 sm:flex-row">
+            <div className="flex flex-1 items-center gap-3 px-2">
+              <MessageSquareText className="h-5 w-5 shrink-0 text-(--muted-text)" />
+
+              <input
+                type="text"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="e.g. Find a 3 bedroom house with modern minimal design..."
+                className="w-full bg-transparent py-2 text-sm text-(--app-text) outline-none placeholder:text-(--muted-text)"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={loading || !query.trim()}
+              className="flex items-center justify-center gap-2 rounded-lg bg-red-600 px-6 py-3 text-sm font-medium text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {loading ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Searching...
+                </>
+              ) : (
+                <>
+                  <Search className="h-4 w-4" />
+                  Search
+                </>
+              )}
+            </button>
+          </div>
+
+          <p className="mt-2 text-xs text-(--muted-text)">
+            Describe the layout, dimensions, features, or architectural style
+            you're looking for.
+          </p>
+        </form>
+      )}
+
+      {/* Error */}
       {error && (
         <div className="mt-5 rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-400">
           {error}
         </div>
       )}
 
+      {/* Search interpretation */}
       {parsedQuery && (
         <div className="mt-6 rounded-xl border border-(--border) bg-(--surface) p-4">
-          <p className="text-sm font-medium">Search interpretation</p>
+          <p className="text-sm font-medium">
+            {mode === "natural" ? "Search interpretation" : "Applied filters"}
+          </p>
 
           {parsedQuery.filters.length > 0 && (
             <div className="mt-3 flex flex-wrap gap-2">
@@ -148,7 +534,7 @@ export default function ProjectSearch() {
                   key={`${filter.field}-${index}`}
                   className="rounded-full bg-(--surface-secondary) px-3 py-1 text-xs text-(--app-text)"
                 >
-                  {filter.field} {filter.operator} {filter.value}
+                  {filter.field} {filter.operator} {String(filter.value)}
                   {filter.value_to !== undefined && ` – ${filter.value_to}`}
                 </span>
               ))}
@@ -163,10 +549,12 @@ export default function ProjectSearch() {
         </div>
       )}
 
-      {parsedQuery && (
+      {/* Results */}
+      {hasSearched && (
         <div className="mt-8">
           <div className="mb-4 flex items-center justify-between">
             <h4 className="text-lg font-semibold">Search Results</h4>
+
             <span className="text-sm text-(--muted-text)">
               {results.length} projects found
             </span>
@@ -189,7 +577,9 @@ export default function ProjectSearch() {
                   className="rounded-xl border border-(--border) bg-(--surface) p-5 transition hover:border-red-500/50 hover:bg-(--surface-secondary)"
                 >
                   <div className="flex items-start justify-between gap-3">
-                    <h5 className="font-semibold">{project.project_name}</h5>
+                    <h5 className="font-semibold">
+                      {project.project_name}
+                    </h5>
 
                     {project.similarity !== null && (
                       <span className="shrink-0 rounded-full bg-green-500/10 px-2 py-1 text-xs text-green-500">
@@ -203,9 +593,21 @@ export default function ProjectSearch() {
                   </p>
 
                   <div className="mt-4 grid grid-cols-2 gap-3 text-sm">
-                    <Parameter label="Bedrooms" value={project.parameters?.bedrooms} />
-                    <Parameter label="Toilets" value={project.parameters?.toilets} />
-                    <Parameter label="Floors" value={project.parameters?.floors} />
+                    <Parameter
+                      label="Bedrooms"
+                      value={project.parameters?.bedrooms}
+                    />
+
+                    <Parameter
+                      label="Toilets"
+                      value={project.parameters?.toilets}
+                    />
+
+                    <Parameter
+                      label="Floors"
+                      value={project.parameters?.floors}
+                    />
+
                     <Parameter
                       label="Area"
                       value={
@@ -227,6 +629,40 @@ export default function ProjectSearch() {
         </div>
       )}
     </section>
+  );
+}
+
+function FilterSelect({
+  label,
+  value,
+  onChange,
+  options,
+  optionLabels,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  options: string[];
+  optionLabels?: string[];
+}) {
+  return (
+    <div>
+      <label className="mb-2 block text-sm font-medium">{label}</label>
+
+      <select
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        className="w-full rounded-lg border border-(--border) bg-(--surface) px-3 py-3 text-sm text-(--app-text) outline-none focus:border-red-500"
+      >
+        <option value="">Any</option>
+
+        {options.map((option, index) => (
+          <option key={option} value={option}>
+            {optionLabels?.[index] ?? option}
+          </option>
+        ))}
+      </select>
+    </div>
   );
 }
 
