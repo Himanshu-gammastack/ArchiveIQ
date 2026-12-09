@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
 import { createClient } from "@/lib/supabase/server";
-import { parseSearchQuery } from "@/workers/lib/search/query-parser";
+import { parseSearchQuery } from "@/lib/search/query-parser";
 import { generateSearchQueryEmbedding } from "@/workers/lib/embedding";
 
 const SearchRequestSchema = z.object({
