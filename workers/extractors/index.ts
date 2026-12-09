@@ -5,6 +5,7 @@ import { extractDXF } from "./dxf-extractor";
 import { extractGLTF } from "./gltf-extractor";
 import { extractOBJ } from "./obj-extractor";
 import { extractSTL } from "./stl-extractor";
+import { extractIFC } from "./ifc-extractor";
 
 import { getFileCategory } from "../lib/file-types";
 
@@ -55,6 +56,10 @@ export async function extractProjectFile(
 
       case "stl":
         extractedData = await extractSTL(filePath, outputDirectory);
+        break;
+
+      case "ifc":
+        extractedData = await extractIFC(filePath, outputDirectory);
         break;
 
       default:

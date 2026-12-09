@@ -193,9 +193,75 @@ export function buildProjectAnalysisInput(
           imagePath: string;
           mimeType: string;
         }[];
+
+        // IFC fields
+        schema?: string;
+        elementCount?: number;
+        elementTypeCounts?: Record<string, number>;
+
+        storeys?: {
+          name: string;
+          description: string;
+          expressID: number;
+        }[];
+
+        elements?: {
+          expressID: number;
+          type: string;
+          globalId: string;
+          name: string;
+          description: string;
+          objectType: string;
+        }[];
       };
 
       const metadata: string[] = [];
+
+      if (modelData.schema) {
+        metadata.push(`IFC schema: ${modelData.schema}`);
+      }
+
+      if (modelData.elementCount !== undefined) {
+        metadata.push(`Total IFC building elements: ${modelData.elementCount}`);
+      }
+
+      if (modelData.elementTypeCounts) {
+        metadata.push(
+          "IFC element type counts: " +
+            Object.entries(modelData.elementTypeCounts)
+              .map(([type, count]) => `${type}: ${count}`)
+              .join(", "),
+        );
+      }
+
+      if (modelData.storeys?.length) {
+        metadata.push(
+          "Building storeys:\n" +
+            modelData.storeys
+              .map(
+                (storey) =>
+                  `Storey: ${storey.name}; Description: ${storey.description}`,
+              )
+              .join("\n"),
+        );
+      }
+
+      if (modelData.elements?.length) {
+        metadata.push(
+          "IFC element details:\n" +
+            modelData.elements
+              .map((element) =>
+                [
+                  `Type: ${element.type}`,
+                  `Name: ${element.name}`,
+                  `Description: ${element.description}`,
+                  `Object type: ${element.objectType}`,
+                  `Global ID: ${element.globalId}`,
+                ].join("; "),
+              )
+              .join("\n"),
+        );
+      }
 
       metadata.push(
         `Meshes: ${modelData.meshCount ?? modelData.meshes?.length ?? 0}`,
