@@ -213,6 +213,20 @@ export function buildProjectAnalysisInput(
           description: string;
           objectType: string;
         }[];
+        // STEP/STP fields
+        format?: string;
+        unit?: string;
+        faceCount?: number;
+
+        assembly?: {
+          name: string;
+          meshIndexes: number[];
+          children: {
+            name: string;
+            meshIndexes: number[];
+            children: unknown[];
+          }[];
+        };
       };
 
       const metadata: string[] = [];
@@ -331,6 +345,20 @@ export function buildProjectAnalysisInput(
           filePath: view.imagePath,
           mimeType: view.mimeType,
         });
+      }
+      if (modelData.format === "step") {
+        metadata.push("STEP MODEL METADATA");
+        metadata.push(`Units: ${modelData.unit}`);
+
+        if (modelData.faceCount !== undefined) {
+          metadata.push(`BRep faces: ${modelData.faceCount}`);
+        }
+
+        if (modelData.assembly) {
+          metadata.push(
+            `Assembly structure: ${JSON.stringify(modelData.assembly)}`,
+          );
+        }
       }
     }
   }
