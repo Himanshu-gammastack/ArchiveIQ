@@ -4,6 +4,7 @@ import ThemeToggle from "@/components/theme-toggle";
 import CreateProjectModal from "@/components/admin/create-project-modal";
 import Link from "next/link";
 import Image from "next/image";
+import { Users } from "lucide-react";
 
 function StatusBadge({ status }: { status: string }) {
   const styles: Record<string, string> = {
@@ -74,7 +75,16 @@ export default async function AdminDashboard() {
           </span>
         </div>
 
-        <ThemeToggle />
+        <div className="flex">
+          <ThemeToggle />
+          <Link
+            href="/admin/architects"
+            className="inline-flex items-center gap-2 rounded-lg border border-(--border) bg-(--surface) px-4 py-2 mx-5 text-sm font-medium transition hover:bg-(--surface-secondary)"
+          >
+            <Users size={17} />
+            Manage Architects
+          </Link>
+        </div>
       </header>
 
       {/* Welcome */}
