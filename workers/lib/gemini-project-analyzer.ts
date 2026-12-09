@@ -21,7 +21,7 @@ const SCHEMA = `{
       "length": null,
       "width": null
     },
-    "built_up_area": null,
+    "area": null,
     "bedrooms": null,
     "toilets": null,
     "floors": null,

@@ -7,6 +7,7 @@ import { downloadProjectFiles } from "./lib/download-project-files";
 import { extractProjectFiles } from "./lib/extract-project-files";
 import { buildProjectAnalysisInput } from "./lib/build-project-analysis-input";
 import { analyzeProjectWithGemini } from "./lib/gemini-project-analyzer";
+import { generateProjectEmbedding } from "./lib/embedding";
 
 dotenv.config({ path: ".env.local" });
 
@@ -34,6 +35,8 @@ const BUCKET = "archiveiq-projects";
 
 async function processProject() {
   let temporaryDirectory: string | undefined;
+  let projectId: string | undefined;
+  let processingCompleted = false;
 
   try {
     console.log("Checking project processing queue...");
@@ -54,10 +57,18 @@ async function processProject() {
     const message =
       typeof job.message === "string" ? JSON.parse(job.message) : job.message;
 
-    const projectId = message.project_id;
+    projectId = message.project_id;
 
-    if (!projectId || message.job_type !== "process_project") {
+    if (
+      !projectId ||
+      typeof projectId !== "string" ||
+      message.job_type !== "process_project"
+    ) {
       throw new Error("Invalid queue message.");
+    }
+
+    if (!job.msg_id) {
+      throw new Error("Queue message ID is missing.");
     }
 
     console.log("Processing project:", projectId);
@@ -75,7 +86,19 @@ async function processProject() {
 
     console.log("Project:", project.name);
 
-    // 2. Fetch all uploaded files
+    // 2. Mark project as processing
+    const { error: statusError } = await supabase
+      .from("projects")
+      .update({ processing_status: "processing" })
+      .eq("id", projectId);
+
+    if (statusError) {
+      throw new Error(
+        `Failed to update project status: ${statusError.message}`,
+      );
+    }
+
+    // 3. Fetch all uploaded files
     const allFiles: { name: string }[] = [];
 
     const limit = 100;
@@ -110,7 +133,7 @@ async function processProject() {
 
     console.log(`Found ${allFiles.length} file(s).`);
 
-    // 3. Download all project files
+    // 4. Download all project files
     const downloaded = await downloadProjectFiles(
       supabase,
       project.storage_path,
@@ -121,28 +144,55 @@ async function processProject() {
 
     console.log("All files downloaded successfully.");
 
-    // 4. Extract and analyse each file
+    // 5. Extract all project files
     const extractionResults = await extractProjectFiles(
       downloaded.files,
       downloaded.directory,
     );
 
-    // Build one consolidated input for the entire project.
+    // 6. Build one consolidated analysis input
     const analysisInput = buildProjectAnalysisInput(
       project,
       downloaded.files,
       extractionResults,
     );
 
+    // 7. Analyze the entire project with Gemini
     console.log("\nStarting Gemini project analysis...");
 
-    // Analyze all project files together.
     const projectAnalysis = await analyzeProjectWithGemini(analysisInput);
 
     console.log("\n========== GEMINI PROJECT ANALYSIS ==========");
     console.log(JSON.stringify(projectAnalysis, null, 2));
 
-    // 5. Display consolidated results
+    // 8. Generate ONE embedding for the consolidated project
+    console.log("\nGenerating project embedding...");
+
+    const embedding = await generateProjectEmbedding(projectAnalysis);
+
+    console.log(`Project embedding generated. Dimensions: ${embedding.length}`);
+
+    // 9. Save consolidated analysis and embedding
+    console.log("\nSaving project analysis to database...");
+
+    const { data: savedData, error: saveError } = await supabase
+      .from("project_data")
+      .update({
+        parameters: projectAnalysis.parameters,
+        design_description: projectAnalysis.design_description,
+        embedding: JSON.stringify(embedding),
+      })
+      .eq("project_id", projectId)
+      .select("project_id")
+      .single();
+
+    if (saveError || !savedData) {
+      throw new Error(saveError?.message || "Failed to save project analysis.");
+    }
+
+    console.log("Project analysis and embedding saved successfully.");
+
+    // 10. Display extraction summary
     console.log("\n========== EXTRACTION SUMMARY ==========");
 
     for (const item of extractionResults) {
@@ -173,12 +223,56 @@ async function processProject() {
       unsupported,
     });
 
-    console.log("\nProject extraction finished.");
+    // 11. Mark project completed only after persistence succeeds
+    const { error: completionError } = await supabase
+      .from("projects")
+      .update({ processing_status: "completed" })
+      .eq("id", projectId);
 
-    // We'll pass extractionResults to Gemini in the next stage.
-    // Do not delete the queue message yet.
+    if (completionError) {
+      throw new Error(
+        `Failed to mark project completed: ${completionError.message}`,
+      );
+    }
+
+    console.log("\nProject processing completed successfully.");
+
+    // 12. Acknowledge queue message only after full success
+    const ackResult = await pool.query(
+      "SELECT pgmq.delete($1::text, $2::bigint) AS deleted",
+      ["project_processing", job.msg_id],
+    );
+
+    if (!ackResult.rows[0]?.deleted) {
+      throw new Error("Failed to acknowledge queue message.");
+    }
+
+    console.log("Queue message acknowledged.");
   } catch (error) {
-    console.error("Project processing failed:", error);
+    console.error("\nProject processing failed:", error);
+
+    // Leave the queue message unacknowledged so it can be retried.
+    if (projectId && !processingCompleted) {
+      try {
+        const { error: statusError } = await supabase
+          .from("projects")
+          .update({ processing_status: "failed" })
+          .eq("id", projectId);
+
+        if (statusError) {
+          console.error(
+            "Could not mark project as failed:",
+            statusError.message,
+          );
+        } else {
+          console.log("Project marked as failed.");
+        }
+      } catch (statusError) {
+        console.error("Failed to update project status:", statusError);
+      }
+    }
+
+    process.exitCode = 1;
   } finally {
     if (temporaryDirectory) {
       await rm(temporaryDirectory, {
@@ -190,6 +284,7 @@ async function processProject() {
     }
 
     await pool.end();
+    processingCompleted = true;
   }
 }
 

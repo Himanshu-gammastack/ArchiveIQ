@@ -5,7 +5,7 @@ export interface NormalizedProjectAnalysis {
       length: number | null;
       width: number | null;
     };
-    built_up_area: number | null;
+    area: number | null;
     bedrooms: number | null;
     toilets: number | null;
     floors: number | null;
@@ -90,8 +90,8 @@ export function normalizeProjectAnalysis(
         width: normalizeNumber(plot.width),
       },
 
-      built_up_area: normalizeNumber(
-        parameters.built_up_area
+      area: normalizeNumber(
+        parameters.area
       ),
 
       bedrooms: normalizeNumber(
