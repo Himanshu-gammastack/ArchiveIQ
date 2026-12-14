@@ -63,9 +63,9 @@ export async function POST(
       );
     }
 
-    if (project.processing_status !== "pending") {
+    if (project.processing_status !== "pending" && project.processing_status !== "completed" && project.processing_status !== "failed") {
       return NextResponse.json(
-        { error: "Project is not pending processing" },
+        { error: "Project is already processing" },
         { status: 409 }
       );
     }

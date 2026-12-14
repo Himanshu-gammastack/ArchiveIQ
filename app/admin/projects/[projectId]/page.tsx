@@ -13,6 +13,7 @@ import { requireRole } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import ThemeToggle from "@/components/theme-toggle";
 import DeleteProjectButton from "@/components/admin/delete-project-button";
+import UpdateProjectFiles from "@/components/admin/update-project-files";
 
 type PageProps = {
   params: Promise<{ projectId: string }>;
@@ -324,7 +325,7 @@ export default async function ProjectDetailsPage({
 
         {/* Original files */}
         <section className="mt-10">
-          <div className="mb-5 flex items-center gap-3">
+          <div className="mb-5 flex flex-wrap items-center gap-3">
             <FolderOpen size={21} />
 
             <div>
@@ -335,6 +336,16 @@ export default async function ProjectDetailsPage({
                 Original files uploaded for this architectural project.
               </p>
             </div>
+            {!filesError && (
+              <UpdateProjectFiles
+                projectId={project.id}
+                files={validFiles.map((file) => ({
+                  name: file.name,
+                  size: file.metadata?.size || 0,
+                  contentType: file.metadata?.mimetype || "Unknown",
+                }))}
+              />
+            )}
           </div>
 
           {filesError ? (
