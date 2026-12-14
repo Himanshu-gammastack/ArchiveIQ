@@ -193,18 +193,18 @@ export default function CreateProjectForm({
   }
 
   return (
-    <section className="w-full max-w-2xl rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6">
-      <h2 className="text-xl font-semibold text-[var(--app-text)]">
+    <section className="w-full max-w-2xl rounded-2xl border border-(--border) bg-(--surface) p-6">
+      <h2 className="text-xl font-semibold text-(--app-text)">
         Create New Project
       </h2>
 
-      <p className="mt-1 text-sm text-[var(--muted-text)]">
+      <p className="mt-1 text-sm text-(--muted-text)">
         Add an architectural project and upload its associated files.
       </p>
 
       <form onSubmit={handleSubmit} className="mt-6 space-y-5">
         <div>
-          <label className="mb-2 block text-sm text-[var(--app-text)]">
+          <label className="mb-2 block text-sm text-(--app-text)">
             Project Name *
           </label>
 
@@ -213,12 +213,12 @@ export default function CreateProjectForm({
             onChange={(event) => setName(event.target.value)}
             placeholder="e.g. Modern Villa"
             required
-            className="w-full rounded-lg border border-[var(--border)] bg-[var(--input-bg)] px-4 py-3 text-[var(--app-text)] outline-none"
+            className="w-full rounded-lg border border-(--border) bg-(--input-bg) px-4 py-3 text-(--app-text) outline-none"
           />
         </div>
 
         <div>
-          <label className="mb-2 block text-sm text-[var(--app-text)]">
+          <label className="mb-2 block text-sm text-(--app-text)">
             Description
           </label>
 
@@ -227,12 +227,12 @@ export default function CreateProjectForm({
             onChange={(event) => setDescription(event.target.value)}
             placeholder="Brief project description..."
             rows={3}
-            className="w-full rounded-lg border border-[var(--border)] bg-[var(--input-bg)] px-4 py-3 text-[var(--app-text)] outline-none"
+            className="w-full rounded-lg border border-(--border) bg-(--input-bg) px-4 py-3 text-(--app-text) outline-none"
           />
         </div>
 
         <div>
-          <label className="mb-2 block text-sm text-[var(--app-text)]">
+          <label className="mb-2 block text-sm text-(--app-text)">
             Project Files *
           </label>
 
@@ -241,10 +241,10 @@ export default function CreateProjectForm({
             multiple
             accept={ALLOWED_EXTENSIONS.map((ext) => `.${ext}`).join(",")}
             onChange={(event) => handleFileSelection(event.target.files)}
-            className="block w-full text-sm text-[var(--muted-text)] file:mr-4 file:rounded-lg file:border-0 file:bg-[var(--surface-secondary)] file:px-4 file:py-2 file:text-[var(--app-text)]"
+            className="block w-full text-sm text-(--muted-text) file:mr-4 file:rounded-lg file:border-0 file:bg-(--surface-secondary) file:px-4 file:py-2 file:text-(--app-text)"
           />
 
-          <p className="mt-2 text-xs text-[var(--muted-text)]">
+          <p className="mt-2 text-xs text-(--muted-text)">
             Supported: PDF, PNG, JPG, WEBP, DXF, GLB, GLTF, OBJ, STL, IFC and
             STEP.
           </p>
@@ -252,16 +252,16 @@ export default function CreateProjectForm({
 
         {files.length > 0 && (
           <div className="space-y-2">
-            <p className="text-sm font-medium text-[var(--app-text)]">
+            <p className="text-sm font-medium text-(--app-text)">
               Selected files ({files.length})
             </p>
 
             {files.map((file) => (
               <div
                 key={file.name}
-                className="flex items-center justify-between rounded-lg bg-[var(--surface-secondary)] px-3 py-2"
+                className="flex items-center justify-between rounded-lg bg-(--surface-secondary) px-3 py-2"
               >
-                <span className="truncate text-sm text-[var(--app-text)]">
+                <span className="truncate text-sm text-(--app-text)">
                   {file.name}
                 </span>
 
@@ -279,12 +279,12 @@ export default function CreateProjectForm({
         )}
 
         {message && (
-          <p className="text-sm text-[var(--muted-text)]">{message}</p>
+          <p className="text-sm text-(--muted-text)">{message}</p>
         )}
 
         {results.length > 0 && (
           <div className="space-y-2">
-            <p className="text-sm font-medium text-[var(--app-text)]">
+            <p className="text-sm font-medium text-(--app-text)">
               Upload results
             </p>
 
@@ -293,7 +293,7 @@ export default function CreateProjectForm({
                 key={result.name}
                 className="flex justify-between gap-3 text-sm"
               >
-                <span className="truncate text-[var(--app-text)]">
+                <span className="truncate text-(--app-text)">
                   {result.name}
                 </span>
 

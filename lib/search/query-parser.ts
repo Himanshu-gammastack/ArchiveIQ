@@ -143,6 +143,7 @@ RULES:
     to the available area field.
 15. Do not create filters for unsupported fields.
 16. Do not relax, approximate or weaken any explicit condition.
+17. Adjust the typos and spelling mistakes
 
 Return exactly this JSON structure:
 
