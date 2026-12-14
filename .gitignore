@@ -40,3 +40,7 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 temp
+
+__pycache__
+venv
+generate_img/generated
