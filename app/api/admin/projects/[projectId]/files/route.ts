@@ -95,7 +95,7 @@ export async function PUT(
         contentType: upload.contentType || "application/octet-stream",
       });
       if (uploadError) {
-        await restoreUploads(bucket, addedPaths, replacedFiles);
+        await restoreUploads(bucket, addedPaths, replacedFiles, originalStatus, supabase, projectId);
         return NextResponse.json({ error: `Could not upload ${upload.name}: ${uploadError.message}` }, { status: 500 });
       }
       if (!currentNames.has(upload.name)) addedPaths.push(path);
@@ -106,17 +106,29 @@ export async function PUT(
       for (const name of remove) {
         const { data: previous, error: downloadError } = await bucket.download(`${project.storage_path}/${name}`);
         if (downloadError || !previous) {
-          await restoreUploads(bucket, addedPaths, replacedFiles);
+          await restoreUploads(bucket, addedPaths, replacedFiles, originalStatus, supabase, projectId);
           return NextResponse.json({ error: `Could not preserve existing file ${name}` }, { status: 500 });
         }
         filesToRemove.push({ path: `${project.storage_path}/${name}`, bytes: Buffer.from(await previous.arrayBuffer()), contentType: (currentFiles || []).find((file) => file.name === name)?.metadata?.mimetype || "application/octet-stream" });
       }
       const { error: removeError } = await bucket.remove(remove.map((name) => `${project.storage_path}/${name}`));
       if (removeError) {
-        await restoreUploads(bucket, addedPaths, replacedFiles);
+        await restoreUploads(bucket, addedPaths, replacedFiles, originalStatus, supabase, projectId);
         return NextResponse.json({ error: `Could not remove files: ${removeError.message}` }, { status: 500 });
       }
       replacedFiles.push(...filesToRemove);
+    }
+
+    const { data: savedFiles, error: savedFilesError } = await bucket.list(project.storage_path, {
+      limit: 1000,
+    });
+    const savedFileCount = (savedFiles || []).filter((file) => file.id).length;
+    if (savedFilesError || savedFileCount === 0) {
+      await restoreUploads(bucket, addedPaths, replacedFiles, originalStatus, supabase, projectId);
+      return NextResponse.json(
+        { error: savedFilesError?.message || "No project files remain after the update." },
+        { status: 500 },
+      );
     }
 
     const { error: statusError } = await supabase

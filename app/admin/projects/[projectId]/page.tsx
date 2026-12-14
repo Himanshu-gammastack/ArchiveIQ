@@ -325,16 +325,18 @@ export default async function ProjectDetailsPage({
 
         {/* Original files */}
         <section className="mt-10">
-          <div className="mb-5 flex flex-wrap items-center gap-3">
-            <FolderOpen size={21} />
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
 
-            <div>
-              <h2 className="text-xl font-semibold">
-                Project Files
-              </h2>
-              <p className="mt-1 text-sm text-(--muted-text)">
-                Original files uploaded for this architectural project.
-              </p>
+            <div className="flex items-center">
+              <FolderOpen size={21} className="mr-3"/>
+              <div>
+                <h2 className="text-xl font-semibold">
+                  Project Files
+                </h2>
+                <p className="mt-1 text-sm text-(--muted-text)">
+                  Original files uploaded for this architectural project.
+                </p>
+              </div>
             </div>
             {!filesError && (
               <UpdateProjectFiles
