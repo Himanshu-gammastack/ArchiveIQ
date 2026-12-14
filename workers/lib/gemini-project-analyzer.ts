@@ -4,7 +4,7 @@ import { normalizeProjectAnalysis } from "./normalize-project-analysis";
 import type { ProjectAnalysisInput } from "./build-project-analysis-input";
 
 const MODEL_CHAIN = [
-  "gemini-3.8-flash",
+  // "gemini-3.8-flash",
   "gemini-3.5-flash-lite",
   "gemini-3.6-flash",
 ];
@@ -45,14 +45,15 @@ RULES:
 - NEVER guess or estimate missing values.
 - Prefer exact numerical values from extracted text and drawing labels.
 - Plot length and width must be in feet.
-- Built-up area must be in square feet.
+- Built-up area must be in square feet. If the source gives sq m, convert (1 sq m = 10.7639 sq ft).
 - Bedrooms, toilets and floors must be integers.
 - vastu_compliant must be true, false or null.
 - parking must be true, false or null.
-- Do not confuse plot area with built-up area.
+- plot area, built-up area, Carpet Area etc are all part of area parameter so in case of any of these available put that in area field and if multiple are present then tak the maximum numeric area value.
 - Do not invent dimensions from visual proportions.
 - Describe architectural style, layout, facade materials and notable features using available evidence only.
 - Consider all images and extracted text as parts of the same project.
+- multiple file format like 3D models, CAD files are normalized to image format.
 
 PROJECT:
 ${input.project.name}
@@ -113,7 +114,7 @@ export async function analyzeProjectWithGemini(input: ProjectAnalysisInput) {
     console.log(`\nTrying Gemini model: ${model}`);
 
     try {
-      const startedAt = Date.now();
+      const startedAt = performance.now();
 
       const response = await ai.models.generateContent({
         model,
@@ -134,9 +135,8 @@ export async function analyzeProjectWithGemini(input: ProjectAnalysisInput) {
       });
 
       console.log(
-        `${model} completed in ${((Date.now() - startedAt) / 1000).toFixed(2)} seconds`,
-      );
-
+        `${model} completed in ${((performance.now() - startedAt) / 1000).toFixed(2)} seconds`,
+      )
       const responseText = response.text;
 
       if (!responseText) {

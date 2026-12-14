@@ -3,8 +3,8 @@ import { GoogleGenAI } from "@google/genai";
 import { z } from "zod";
 
 const MODEL_CHAIN = [
-  "gemini-3.1-flash-lite",
   "gemini-3.5-flash-lite",
+  "gemini-3.1-flash-lite",
   "gemini-3.6-flash",
 ];
 

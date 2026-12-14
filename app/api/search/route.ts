@@ -178,7 +178,7 @@ export async function POST(request: NextRequest) {
       : null;
 
     // 5. Execute the shared database search.
-    const { data, error } = await supabase.rpc("search_projects", {
+    const { data, error } = await supabase.rpc("search_projects_soft", {
       p_filters: filters,
       p_query_embedding: embeddingVector,
       p_limit: limit,

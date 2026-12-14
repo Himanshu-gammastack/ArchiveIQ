@@ -403,12 +403,3 @@ The worker must have access to the database, Storage, and Gemini API.
 - Queue acknowledgement is performed after successful processing.
 - The queue processor is currently a single-job execution.
 
-## 11. External References
-
-- [Next.js Documentation](https://nextjs.org/docs)
-- [Supabase Documentation](https://supabase.com/docs)
-- [Supabase Vector Columns](https://supabase.com/docs/guides/ai/vector-columns)
-- [Supabase Queues](https://supabase.com/docs/guides/queues)
-- [Google Gemini API](https://ai.google.dev/gemini-api/docs)
-- [Transformers.js](https://huggingface.co/docs/transformers.js)
-- [pgvector](https://github.com/pgvector/pgvector)
