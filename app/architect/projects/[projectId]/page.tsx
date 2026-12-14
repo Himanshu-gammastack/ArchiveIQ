@@ -1,4 +1,3 @@
-
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import {
@@ -56,7 +55,9 @@ export default async function ArchitectProjectDetailsPage({
 
   const { data: project, error: projectError } = await supabase
     .from("projects")
-    .select("id, name, description, storage_path, processing_status, created_at")
+    .select(
+      "id, name, description, storage_path, processing_status, created_at",
+    )
     .eq("id", projectId)
     .single();
 
@@ -97,7 +98,10 @@ export default async function ArchitectProjectDetailsPage({
             .createSignedUrl(filePath, 600);
 
         if (signedUrlError) {
-          console.error(`Could not create URL for ${file.name}:`, signedUrlError);
+          console.error(
+            `Could not create URL for ${file.name}:`,
+            signedUrlError,
+          );
         }
 
         return {
@@ -106,23 +110,21 @@ export default async function ArchitectProjectDetailsPage({
           mimeType: file.metadata?.mimetype as string | undefined,
           url: signedUrlData?.signedUrl ?? null,
         };
-      })
+      }),
   );
 
-  const parameters = projectData?.parameters as
-    | {
-        plot?: {
-          length?: number | null;
-          width?: number | null;
-        };
-        area?: number | null;
-        bedrooms?: number | null;
-        toilets?: number | null;
-        floors?: number | null;
-        vastu_compliant?: boolean | null;
-        parking?: boolean | null;
-      }
-    | null;
+  const parameters = projectData?.parameters as {
+    plot?: {
+      length?: number | null;
+      width?: number | null;
+    };
+    area?: number | null;
+    bedrooms?: number | null;
+    toilets?: number | null;
+    floors?: number | null;
+    vastu_compliant?: boolean | null;
+    parking?: boolean | null;
+  } | null;
 
   const plot = parameters?.plot;
 
@@ -196,28 +198,20 @@ export default async function ArchitectProjectDetailsPage({
 
         <div className="mb-8 grid gap-4 sm:grid-cols-3">
           <div className="rounded-xl border border-(--border) bg-(--surface) p-5">
-            <p className="text-sm text-(--text-secondary)">
-              Total files
-            </p>
+            <p className="text-sm text-(--text-secondary)">Total files</p>
             <p className="mt-2 text-2xl font-semibold">{files.length}</p>
           </div>
 
           <div className="rounded-xl border border-(--border) bg-(--surface) p-5">
-            <p className="text-sm text-(--text-secondary)">
-              Created on
-            </p>
+            <p className="text-sm text-(--text-secondary)">Created on</p>
             <p className="mt-2 text-lg font-semibold">
               {formatDate(project.created_at)}
             </p>
           </div>
 
           <div className="rounded-xl border border-(--border) bg-(--surface) p-5">
-            <p className="text-sm text-(--text-secondary)">
-              Project ID
-            </p>
-            <p className="mt-2 break-all font-mono text-xs">
-              {project.id}
-            </p>
+            <p className="text-sm text-(--text-secondary)">Project ID</p>
+            <p className="mt-2 break-all font-mono text-xs">{project.id}</p>
           </div>
         </div>
 
@@ -235,12 +229,8 @@ export default async function ArchitectProjectDetailsPage({
                 key={item.label}
                 className="rounded-lg border border-(--border) p-4"
               >
-                <p className="text-xs text-(--text-secondary)">
-                  {item.label}
-                </p>
-                <p className="mt-2 text-base font-semibold">
-                  {item.value}
-                </p>
+                <p className="text-xs text-(--text-secondary)">{item.label}</p>
+                <p className="mt-2 text-base font-semibold">{item.value}</p>
               </div>
             ))}
           </div>
@@ -266,14 +256,27 @@ export default async function ArchitectProjectDetailsPage({
         </section>
 
         <section className="rounded-xl border border-(--border) bg-(--surface) p-6">
-          <div className="mb-5 flex items-center gap-3">
-            <FolderOpen size={21} />
-            <div>
-              <h2 className="text-lg font-semibold">Original project files</h2>
-              <p className="mt-1 text-sm text-(--text-secondary)">
-                Source files uploaded for this project
-              </p>
+          <div className="flex justify-between items-start">
+            <div className="mb-5 flex items-center gap-3">
+              <FolderOpen size={21} />
+              <div>
+                <h2 className="text-lg font-semibold">
+                  Original project files
+                </h2>
+                <p className="mt-1 text-sm text-(--text-secondary)">
+                  Source files uploaded for this project
+                </p>
+              </div>
             </div>
+            {files.length > 1 && (
+              <a
+                href={`/architect/projects/${projectId}/download-zip`}
+                className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
+              >
+                <Download className="h-4 w-4" />
+                Download all files
+              </a>
+            )}
           </div>
 
           {storageError ? (

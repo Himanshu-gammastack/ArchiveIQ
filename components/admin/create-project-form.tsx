@@ -245,8 +245,8 @@ export default function CreateProjectForm({
           />
 
           <p className="mt-2 text-xs text-[var(--muted-text)]">
-            Supported: PDF, PNG, JPG, WEBP, DWG, DXF, GLB, GLTF, OBJ, STL, IFC,
-            STEP, FBX and DGN.
+            Supported: PDF, PNG, JPG, WEBP, DXF, GLB, GLTF, OBJ, STL, IFC and
+            STEP.
           </p>
         </div>
 
