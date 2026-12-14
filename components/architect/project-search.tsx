@@ -9,6 +9,7 @@ import {
   FolderOpen,
   SlidersHorizontal,
   MessageSquareText,
+  Download,
 } from "lucide-react";
 
 type SearchMode = "filters" | "natural";
@@ -87,6 +88,8 @@ export default function ProjectSearch() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [hasSearched, setHasSearched] = useState(false);
+  const [generatingDesign, setGeneratingDesign] = useState(false);
+  const [designError, setDesignError] = useState("");
 
   function updateFilter(field: keyof FilterValues, value: string) {
     setFilters((previous) => ({
@@ -270,6 +273,51 @@ export default function ProjectSearch() {
       mode: "natural",
       query: query.trim(),
     });
+  }
+
+  async function handleGenerateDesign() {
+    if (!query.trim()) {
+      setDesignError("Enter a natural language design request first.");
+      return;
+    }
+
+    setGeneratingDesign(true);
+    setDesignError("");
+    try {
+      const response = await fetch("/api/design/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ query: query.trim() }),
+      });
+
+      if (!response.ok) {
+        let message = "Design generation failed.";
+        try {
+          const data = await response.json();
+          if (typeof data.error === "string") message = data.error;
+        } catch {
+          const details = await response.text();
+          if (details) message = details;
+        }
+        throw new Error(message);
+      }
+
+      const blob = await response.blob();
+      if (blob.size === 0) throw new Error("The design service returned an empty file.");
+
+      const objectUrl = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = objectUrl;
+      link.download = "generated-design.dxf";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(objectUrl);
+    } catch (err) {
+      setDesignError(err instanceof Error ? err.message : "Design generation failed.");
+    } finally {
+      setGeneratingDesign(false);
+    }
   }
 
   function changeMode(nextMode: SearchMode) {
@@ -508,7 +556,7 @@ export default function ProjectSearch() {
 
           <p className="mt-2 text-xs text-(--muted-text)">
             Describe the layout, dimensions, features, or architectural style
-            you're looking for.
+            you&apos;re looking for.
           </p>
         </form>
       )}
@@ -560,12 +608,33 @@ export default function ProjectSearch() {
             </span>
           </div>
 
+          {mode === "natural" && results.length > 0 && (
+            <div className="mb-5 rounded-xl border border-(--border) bg-(--surface) p-4">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <p className="font-medium">Create a design from your search</p>
+                  <p className="mt-1 text-sm text-(--muted-text)">Generate and download a DXF based on your request.</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleGenerateDesign}
+                  disabled={generatingDesign || !query.trim()}
+                  className="flex shrink-0 items-center justify-center gap-2 rounded-lg bg-red-600 px-5 py-3 text-sm font-medium text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {generatingDesign ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+                  {generatingDesign ? "Creating design…" : "Create design (DXF)"}
+                </button>
+              </div>
+              {designError && <p role="alert" className="mt-3 text-sm text-red-400">{designError}</p>}
+            </div>
+          )}
+
           {results.length === 0 ? (
             <div className="rounded-xl border border-dashed border-(--border) bg-(--surface) px-6 py-12 text-center">
               <FolderOpen className="mx-auto h-8 w-8 text-(--muted-text)" />
               <p className="mt-3 font-medium">No matching projects</p>
               <p className="mt-1 text-sm text-(--muted-text)">
-                Try changing your search criteria.
+              Try changing your search criteria.
               </p>
             </div>
           ) : (
