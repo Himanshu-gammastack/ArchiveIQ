@@ -39,6 +39,8 @@ interface SearchResult {
   };
   design_description: string;
   similarity: number | null;
+  matched_count?: number | null;
+  total_filters?: number | null;
 }
 
 interface SearchResponse {
@@ -608,7 +610,7 @@ export default function ProjectSearch() {
             </span>
           </div>
 
-          {mode === "natural" && results.length > 0 && (
+          {mode === "natural" && results.length >= 0 && (
             <div className="mb-5 rounded-xl border border-(--border) bg-(--surface) p-4">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div>
@@ -646,19 +648,33 @@ export default function ProjectSearch() {
                   className="rounded-xl border border-(--border) bg-(--surface) p-5 transition hover:border-red-500/50 hover:bg-(--surface-secondary)"
                 >
                   <div className="flex items-start justify-between gap-3">
-                    <h5 className="font-semibold">
-                      {project.project_name}
-                    </h5>
+                    <div>
+                      <h5 className="font-semibold">{project.project_name}</h5>
+                      {typeof project.matched_count === "number" &&
+                        typeof project.total_filters === "number" && (
+                          <span
+                            className={`mt-2 inline-flex rounded-full px-2.5 py-1 text-xs font-medium ${
+                              project.matched_count === project.total_filters
+                                ? "bg-green-500/10 text-green-500"
+                                : "bg-yellow-500/10 text-yellow-600"
+                            }`}
+                          >
+                            {project.matched_count === project.total_filters
+                              ? "Perfect match"
+                              : `Partial match · ${project.matched_count}/${project.total_filters} filters matching`}
+                          </span>
+                        )}
+                    </div>
 
                     {project.similarity !== null && (
-                      <span className="shrink-0 rounded-full bg-green-500/10 px-2 py-1 text-xs text-green-500">
-                        {(project.similarity * 100).toFixed(1)}% match
+                      <span className="shrink-0 rounded-full bg-blue-500/10 px-2 py-1 text-xs text-blue-500">
+                        {(project.similarity * 100).toFixed(1)}% design similarity
                       </span>
                     )}
                   </div>
 
                   <p className="mt-2 line-clamp-2 text-sm text-(--muted-text)">
-                    {project.project_description || "No project description"}
+                    {project.project_description || "No user provided project description"}
                   </p>
 
                   <div className="mt-4 grid grid-cols-2 gap-3 text-sm">
