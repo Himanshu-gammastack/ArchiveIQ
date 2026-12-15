@@ -872,9 +872,22 @@ def create_design(request: DesignRequest):
             if "design" in locals():
                 previous_design = design.model_dump()
 
+    last_error = correction_error or "Unknown generation error"
+    last_error_upper = last_error.upper()
+    is_gemini_overloaded = (
+        "503" in last_error
+        and "UNAVAILABLE" in last_error_upper
+    ) or "CURRENTLY EXPERIENCING HIGH DEMAND" in last_error_upper
+
+    if is_gemini_overloaded:
+        raise HTTPException(
+            status_code=503,
+            detail="Gemini API is experiencing high demand. Please try again later.",
+        )
+
     raise HTTPException(
         status_code=422,
-        detail=f"Could not generate a valid layout after 3 attempts. Last error: {correction_error}"
+        detail="Could not create a valid output with your query. Try changing it and try again.",
     )
 
 @app.get("/")

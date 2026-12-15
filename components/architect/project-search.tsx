@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useState } from "react";
@@ -84,8 +83,9 @@ export default function ProjectSearch() {
   const [filters, setFilters] = useState<FilterValues>(INITIAL_FILTERS);
 
   const [results, setResults] = useState<SearchResult[]>([]);
-  const [parsedQuery, setParsedQuery] =
-    useState<SearchResponse["parsed_query"] | null>(null);
+  const [parsedQuery, setParsedQuery] = useState<
+    SearchResponse["parsed_query"] | null
+  >(null);
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -110,13 +110,9 @@ export default function ProjectSearch() {
   function buildFilters(): SearchFilter[] {
     const searchFilters: SearchFilter[] = [];
 
-    const areaMin = filters.areaMin.trim()
-      ? Number(filters.areaMin)
-      : null;
+    const areaMin = filters.areaMin.trim() ? Number(filters.areaMin) : null;
 
-    const areaMax = filters.areaMax.trim()
-      ? Number(filters.areaMax)
-      : null;
+    const areaMax = filters.areaMax.trim() ? Number(filters.areaMax) : null;
 
     // Area can have a minimum, maximum, or both.
     if (areaMin !== null && areaMax !== null) {
@@ -184,9 +180,7 @@ export default function ProjectSearch() {
     return searchFilters;
   }
 
-  async function executeSearch(
-    requestBody: Record<string, unknown>
-  ) {
+  async function executeSearch(requestBody: Record<string, unknown>) {
     setLoading(true);
     setError("");
     setResults([]);
@@ -218,17 +212,13 @@ export default function ProjectSearch() {
       setParsedQuery(searchData.parsed_query);
       setHasSearched(true);
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Something went wrong."
-      );
+      setError(err instanceof Error ? err.message : "Something went wrong.");
     } finally {
       setLoading(false);
     }
   }
 
-  async function handleFilterSearch(
-    event: React.FormEvent<HTMLFormElement>
-  ) {
+  async function handleFilterSearch(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
     const searchFilters = buildFilters();
@@ -241,7 +231,7 @@ export default function ProjectSearch() {
     const invalidNumber = searchFilters.some(
       (filter) =>
         typeof filter.value === "number" &&
-        (!Number.isFinite(filter.value) || filter.value < 0)
+        (!Number.isFinite(filter.value) || filter.value < 0),
     );
 
     if (invalidNumber) {
@@ -264,9 +254,7 @@ export default function ProjectSearch() {
     });
   }
 
-  async function handleNaturalSearch(
-    event: React.FormEvent<HTMLFormElement>
-  ) {
+  async function handleNaturalSearch(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
     if (!query.trim()) return;
@@ -305,7 +293,8 @@ export default function ProjectSearch() {
       }
 
       const blob = await response.blob();
-      if (blob.size === 0) throw new Error("The design service returned an empty file.");
+      if (blob.size === 0)
+        throw new Error("The design service returned an empty file.");
 
       const objectUrl = URL.createObjectURL(blob);
       const link = document.createElement("a");
@@ -316,7 +305,16 @@ export default function ProjectSearch() {
       link.remove();
       URL.revokeObjectURL(objectUrl);
     } catch (err) {
-      setDesignError(err instanceof Error ? err.message : "Design generation failed.");
+      if (err instanceof Error) {
+        try {
+          const parsedError = JSON.parse(err.message);
+          setDesignError(parsedError.detail || err.message);
+        } catch {
+          setDesignError(err.message);
+        }
+      } else {
+        setDesignError("Design generation failed.");
+      }
     } finally {
       setGeneratingDesign(false);
     }
@@ -614,8 +612,12 @@ export default function ProjectSearch() {
             <div className="mb-5 rounded-xl border border-(--border) bg-(--surface) p-4">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div>
-                  <p className="font-medium">Create a design from your search</p>
-                  <p className="mt-1 text-sm text-(--muted-text)">Generate and download a DXF based on your request.</p>
+                  <p className="font-medium">
+                    Create a design from your search
+                  </p>
+                  <p className="mt-1 text-sm text-(--muted-text)">
+                    Generate and download a DXF based on your request.
+                  </p>
                 </div>
                 <button
                   type="button"
@@ -623,11 +625,21 @@ export default function ProjectSearch() {
                   disabled={generatingDesign || !query.trim()}
                   className="flex shrink-0 items-center justify-center gap-2 rounded-lg bg-red-600 px-5 py-3 text-sm font-medium text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  {generatingDesign ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
-                  {generatingDesign ? "Creating design…" : "Create design (DXF)"}
+                  {generatingDesign ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Download className="h-4 w-4" />
+                  )}
+                  {generatingDesign
+                    ? "Creating design…"
+                    : "Create design (DXF)"}
                 </button>
               </div>
-              {designError && <p role="alert" className="mt-3 text-sm text-red-400">{designError}</p>}
+              {designError && (
+                <p role="alert" className="mt-3 text-sm text-red-400">
+                  {designError}
+                </p>
+              )}
             </div>
           )}
 
@@ -636,7 +648,7 @@ export default function ProjectSearch() {
               <FolderOpen className="mx-auto h-8 w-8 text-(--muted-text)" />
               <p className="mt-3 font-medium">No matching projects</p>
               <p className="mt-1 text-sm text-(--muted-text)">
-              Try changing your search criteria.
+                Try changing your search criteria.
               </p>
             </div>
           ) : (
@@ -668,13 +680,15 @@ export default function ProjectSearch() {
 
                     {project.similarity !== null && (
                       <span className="shrink-0 rounded-full bg-blue-500/10 px-2 py-1 text-xs text-blue-500">
-                        {(project.similarity * 100).toFixed(1)}% design similarity
+                        {(project.similarity * 100).toFixed(1)}% design
+                        similarity
                       </span>
                     )}
                   </div>
 
                   <p className="mt-2 line-clamp-2 text-sm text-(--muted-text)">
-                    {project.project_description || "No user provided project description"}
+                    {project.project_description ||
+                      "No user provided project description"}
                   </p>
 
                   <div className="mt-4 grid grid-cols-2 gap-3 text-sm">
