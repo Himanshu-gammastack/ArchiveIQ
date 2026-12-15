@@ -680,7 +680,7 @@ export default function ProjectSearch() {
                     <div>
                       <h5 className="font-semibold">{project.project_name}</h5>
                       {typeof project.matched_count === "number" &&
-                        typeof project.total_filters === "number" && (
+                        typeof project.total_filters === "number" &&project.total_filters != 0 && (
                           <span
                             className={`mt-2 inline-flex rounded-full px-2.5 py-1 text-xs font-medium ${
                               project.matched_count === project.total_filters
