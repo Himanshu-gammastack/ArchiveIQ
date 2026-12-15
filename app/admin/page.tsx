@@ -1,6 +1,7 @@
 import { requireRole } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import ThemeToggle from "@/components/theme-toggle";
+import LogoutButton from "@/components/logout-button";
 import CreateProjectModal from "@/components/admin/create-project-modal";
 import Link from "next/link";
 import Image from "next/image";
@@ -75,7 +76,7 @@ export default async function AdminDashboard() {
           </span>
         </div>
 
-        <div className="flex">
+        <div className="flex items-center gap-3">
           <ThemeToggle />
           <Link
             href="/admin/architects"
@@ -84,6 +85,7 @@ export default async function AdminDashboard() {
             <Users size={17} />
             Manage Architects
           </Link>
+          <LogoutButton />
         </div>
       </header>
 

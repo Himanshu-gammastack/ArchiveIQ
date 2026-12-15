@@ -1,6 +1,7 @@
 
 import { requireRole } from "@/lib/auth";
 import ThemeToggle from "@/components/theme-toggle";
+import LogoutButton from "@/components/logout-button";
 import ProjectSearch from "@/components/architect/project-search";
 import Image from "next/image";
 
@@ -23,7 +24,10 @@ export default async function ArchitectDashboard() {
           </span>
         </div>
 
-        <ThemeToggle />
+        <div className="flex items-center gap-3">
+          <ThemeToggle />
+          <LogoutButton />
+        </div>
       </header>
 
       <section className="mt-8">

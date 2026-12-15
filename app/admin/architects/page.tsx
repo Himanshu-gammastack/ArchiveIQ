@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import Link from "next/link";
 import Image from "next/image";
 import ThemeToggle from "@/components/theme-toggle";
+import LogoutButton from "@/components/logout-button";
 import { UserPlus, Users, ArrowLeft } from "lucide-react";
 
 export default async function ArchitectsPage() {
@@ -35,7 +36,10 @@ export default async function ArchitectsPage() {
           </span>
         </div>
 
-        <ThemeToggle />
+        <div className="flex items-center gap-3">
+          <ThemeToggle />
+          <LogoutButton />
+        </div>
       </header>
 
       <section className="mt-8">

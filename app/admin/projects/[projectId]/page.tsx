@@ -12,6 +12,7 @@ import {
 import { requireRole } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import ThemeToggle from "@/components/theme-toggle";
+import LogoutButton from "@/components/logout-button";
 import DeleteProjectButton from "@/components/admin/delete-project-button";
 import UpdateProjectFiles from "@/components/admin/update-project-files";
 
@@ -194,7 +195,10 @@ export default async function ProjectDetailsPage({
             </span>
           </Link>
 
-          <ThemeToggle />
+          <div className="flex items-center gap-3">
+            <ThemeToggle />
+            <LogoutButton />
+          </div>
         </header>
 
         {/* Project heading */}

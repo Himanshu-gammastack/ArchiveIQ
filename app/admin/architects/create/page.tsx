@@ -1,6 +1,7 @@
 import { requireRole } from "@/lib/auth";
 import Link from "next/link";
 import ThemeToggle from "@/components/theme-toggle";
+import LogoutButton from "@/components/logout-button";
 import CreateArchitectForm from "@/components/admin/create-architect-form";
 import Image from "next/image";
 import { ArrowLeft } from "lucide-react";
@@ -24,7 +25,10 @@ export default async function CreateArchitectPage() {
           </span>
         </div>
 
-        <ThemeToggle />
+        <div className="flex items-center gap-3">
+          <ThemeToggle />
+          <LogoutButton />
+        </div>
       </header>
 
       <section className="flex justify-between">
