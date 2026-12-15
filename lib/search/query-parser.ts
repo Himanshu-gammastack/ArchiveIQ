@@ -144,6 +144,7 @@ RULES:
 15. Do not create filters for unsupported fields.
 16. Do not relax, approximate or weaken any explicit condition.
 17. Adjust the typos and spelling mistakes
+18. do not create filters of text which is not related to floor plans or houses
 
 Return exactly this JSON structure:
 

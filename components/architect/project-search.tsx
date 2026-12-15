@@ -183,6 +183,7 @@ export default function ProjectSearch() {
   async function executeSearch(requestBody: Record<string, unknown>) {
     setLoading(true);
     setError("");
+    setDesignError("");
     setResults([]);
     setParsedQuery(null);
     setHasSearched(false);
@@ -387,7 +388,15 @@ export default function ProjectSearch() {
               <input
                 type="number"
                 min="0"
+                max="10000"
                 step="any"
+                onInput={(e) => {
+                  const input = e.currentTarget;
+
+                  if (Number(input.value) > 10000) {
+                    input.value = "10000";
+                  }
+                }}
                 value={filters.areaMin}
                 onChange={(event) =>
                   updateFilter("areaMin", event.target.value)
@@ -399,6 +408,14 @@ export default function ProjectSearch() {
               <input
                 type="number"
                 min="0"
+                max="10000"
+                onInput={(e) => {
+                  const input = e.currentTarget;
+
+                  if (Number(input.value) > 10000) {
+                    input.value = "10000";
+                  }
+                }}
                 step="any"
                 value={filters.areaMax}
                 onChange={(event) =>
