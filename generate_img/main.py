@@ -724,11 +724,35 @@ def generate_dxf(design: DesignSpecification) -> Path:
                 dxfattribs={"layer": wall_layer},
             )
 
+            # Calculate text size based on available room dimensions
+            available_width = w * 0.85
+            available_height = h * 0.30
+
+            # Room name and dimensions
+            label = f"{room.name}\n{w:g} x {h:g} ft"
+
+            # Estimate required text height based on the longest line
+            lines = label.split("\n")
+            longest_line = max(len(line) for line in lines)
+
+            width_based_height = available_width / (longest_line * 0.65)
+            height_based_height = available_height / (len(lines) * 1.5)
+
+            text_height = min(
+                0.7,
+                width_based_height,
+                height_based_height
+            )
+
+            # Prevent excessively small text
+            text_height = max(0.12, text_height)
+
             msp.add_mtext(
-                f"{room.name}\\n{w:g} x {h:g} ft",
+                label,
                 dxfattribs={
                     "layer": text_layer,
-                    "char_height": 0.7,
+                    "char_height": text_height,
+                    "width": available_width,
                     "insert": (x + w / 2, y + h / 2),
                     "attachment_point": 5,
                 },
