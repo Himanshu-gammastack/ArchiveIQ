@@ -515,6 +515,7 @@ export default function ProjectSearch() {
               <input
                 type="number"
                 min="0"
+                max="1000"
                 step="any"
                 value={filters.plotLength}
                 onChange={(event) =>
@@ -527,6 +528,7 @@ export default function ProjectSearch() {
               <input
                 type="number"
                 min="0"
+                max="1000"
                 step="any"
                 value={filters.plotWidth}
                 onChange={(event) =>
