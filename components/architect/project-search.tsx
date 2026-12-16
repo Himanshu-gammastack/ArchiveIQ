@@ -92,6 +92,12 @@ export default function ProjectSearch() {
   const [hasSearched, setHasSearched] = useState(false);
   const [generatingDesign, setGeneratingDesign] = useState(false);
   const [designError, setDesignError] = useState("");
+  const [showDesignDetails, setShowDesignDetails] = useState(false);
+  const [designParameters, setDesignParameters] = useState({
+    length: "",
+    width: "",
+    rooms: "",
+  });
 
   function updateFilter(field: keyof FilterValues, value: string) {
     setFilters((previous) => ({
@@ -272,13 +278,53 @@ export default function ProjectSearch() {
       return;
     }
 
+    setDesignError("");
+    const parsedValue = (field: string) => {
+      const filter = parsedQuery?.filters.find(
+        (item) => item.field === field && typeof item.value === "number",
+      );
+      return filter ? String(filter.value) : "";
+    };
+    const length = parsedValue("plot.length") || filters.plotLength;
+    const width = parsedValue("plot.width") || filters.plotWidth;
+    const rooms = parsedValue("bedrooms") || filters.bedrooms;
+    const params = { length, width, rooms };
+    setDesignParameters(params);
+
+    if (!length || !width || !rooms) {
+      setShowDesignDetails(true);
+      return;
+    }
+
+    await requestDesign(params);
+  }
+
+  async function requestDesign(params: {
+    length: string;
+    width: string;
+    rooms: string;
+  }) {
+    const length = Number(params.length);
+    const width = Number(params.width);
+    const rooms = Number(params.rooms);
+    if (
+      !Number.isFinite(length) || length <= 0 ||
+      !Number.isFinite(width) || width <= 0 ||
+      !Number.isInteger(rooms) || rooms <= 0
+    ) {
+      setDesignError("Enter positive plot dimensions and a whole number of rooms.");
+      return;
+    }
+
     setGeneratingDesign(true);
     setDesignError("");
     try {
       const response = await fetch("/api/design/generate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ query: query.trim() }),
+        body: JSON.stringify({
+          query: `${query.trim()}\n\nUse a plot that is ${length} ft long and ${width} ft wide. Include ${rooms} bedrooms/rooms.`,
+        }),
       });
 
       if (!response.ok) {
@@ -305,6 +351,7 @@ export default function ProjectSearch() {
       link.click();
       link.remove();
       URL.revokeObjectURL(objectUrl);
+      setShowDesignDetails(false);
     } catch (err) {
       if (err instanceof Error) {
         try {
@@ -319,6 +366,13 @@ export default function ProjectSearch() {
     } finally {
       setGeneratingDesign(false);
     }
+  }
+
+  async function handleDesignDetailsSubmit(
+    event: React.FormEvent<HTMLFormElement>,
+  ) {
+    event.preventDefault();
+    await requestDesign(designParameters);
   }
 
   function changeMode(nextMode: SearchMode) {
@@ -742,6 +796,95 @@ export default function ProjectSearch() {
               ))}
             </div>
           )}
+        </div>
+      )}
+
+      {showDesignDetails && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/50 p-4 backdrop-blur-sm"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && !generatingDesign) {
+              setShowDesignDetails(false);
+            }
+          }}
+        >
+          <form
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="design-details-title"
+            onSubmit={handleDesignDetailsSubmit}
+            className="my-auto w-full max-w-lg space-y-5 rounded-2xl border border-(--border) bg-(--surface) p-6 shadow-2xl"
+          >
+            <div>
+              <h3 id="design-details-title" className="text-xl font-semibold">
+                A few details for your design
+              </h3>
+              <p className="mt-1 text-sm text-(--muted-text)">
+                Add the missing plot dimensions and room count to continue.
+              </p>
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <label className="text-sm font-medium">
+                Plot length (ft)
+                <input
+                  autoFocus
+                  type="number"
+                  min="0.1"
+                  step="any"
+                  required
+                  value={designParameters.length}
+                  onChange={(event) => setDesignParameters((previous) => ({ ...previous, length: event.target.value }))}
+                  className="mt-2 w-full rounded-lg border border-(--border) bg-(--app-bg) px-3 py-3 font-normal outline-none focus:border-red-500"
+                />
+              </label>
+              <label className="text-sm font-medium">
+                Plot width (ft)
+                <input
+                  type="number"
+                  min="0.1"
+                  step="any"
+                  required
+                  value={designParameters.width}
+                  onChange={(event) => setDesignParameters((previous) => ({ ...previous, width: event.target.value }))}
+                  className="mt-2 w-full rounded-lg border border-(--border) bg-(--app-bg) px-3 py-3 font-normal outline-none focus:border-red-500"
+                />
+              </label>
+              <label className="text-sm font-medium sm:col-span-2">
+                Number of bedrooms / rooms
+                <input
+                  type="number"
+                  min="1"
+                  step="1"
+                  required
+                  value={designParameters.rooms}
+                  onChange={(event) => setDesignParameters((previous) => ({ ...previous, rooms: event.target.value }))}
+                  className="mt-2 w-full rounded-lg border border-(--border) bg-(--app-bg) px-3 py-3 font-normal outline-none focus:border-red-500"
+                />
+              </label>
+            </div>
+
+            {designError && <p role="alert" className="text-sm text-red-400">{designError}</p>}
+
+            <div className="flex justify-end gap-3 border-t border-(--border) pt-4">
+              <button
+                type="button"
+                disabled={generatingDesign}
+                onClick={() => setShowDesignDetails(false)}
+                className="rounded-lg border border-(--border) px-4 py-2 text-sm font-medium hover:bg-(--surface-secondary) disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={generatingDesign}
+                className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-50"
+              >
+                {generatingDesign && <Loader2 className="h-4 w-4 animate-spin" />}
+                {generatingDesign ? "Creating design…" : "Create design"}
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </section>
