@@ -12,6 +12,7 @@ from google import genai
 from google.genai import types
 from pydantic import BaseModel, Field
 from pathlib import Path
+from generate_3d import generate_3D_plan
 
 
 # --------------------------------------------------
@@ -636,6 +637,8 @@ def validate_design(design: DesignSpecification):
 
 
 def generate_dxf(design: DesignSpecification) -> Path:
+    
+    print(design)
 
     doc = ezdxf.new("R2010") # type: ignore
     msp = doc.modelspace()
@@ -834,7 +837,7 @@ def generate_dxf(design: DesignSpecification) -> Path:
 # --------------------------------------------------
 
 @app.post("/api/design/generate")
-def create_design(request: DesignRequest):
+def create_design(request: DesignRequest, want_3d = False):
 
     previous_design = None
     correction_error = None
@@ -857,7 +860,7 @@ def create_design(request: DesignRequest):
             print("Design validation successful!")
 
             dxf_path = generate_dxf(design)
-
+            if want_3d: return design
             return FileResponse(
                 path=dxf_path,
                 media_type="application/dxf",
@@ -889,6 +892,12 @@ def create_design(request: DesignRequest):
         status_code=422,
         detail="Could not create a valid output with your query. Try changing it and try again.",
     )
+
+@app.post("/api/design/generate-3d")
+def generate_3d(request:DesignRequest):
+    design = create_design(request, want_3d=True)
+    print("DESIGN IS GENERATED!!!!")
+    generate_3D_plan(design)
 
 @app.get("/")
 def health_check():
