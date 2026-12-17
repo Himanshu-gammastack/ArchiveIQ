@@ -901,7 +901,7 @@ def create_design(request: DesignRequest, want_3d = False):
 @app.post("/api/design/generate-3d")
 def generate_3d(request: DesignSpecification):
     output_path = OUTPUT_DIR / f"building_{uuid.uuid4().hex[:8]}.glb"
-    generate_3D_plan(request, output_path)
+    generate_3D_plan(request, str(output_path))
     return FileResponse(
         path=output_path,
         media_type="model/gltf-binary",

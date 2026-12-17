@@ -132,7 +132,7 @@ def get_building_json(floor_plan, attempts=3):
 
         response_text = response.text
         try:
-            building = json.loads(response_text)
+            building = json.loads(response_text) # type: ignore
             floor_ids = {f["floor_id"] for f in building["floors"]}
             walls = {w["wall_id"]: w for w in building["walls"]}
             if any(w["floor_id"] not in floor_ids for w in walls.values()):
@@ -354,6 +354,7 @@ def add_boundary_walls(scene, building):
                 get_color(building, "concrete"),
             )
 
+#! ROOF TRUE / FALSE
 
 def generate_3d_model(plan, output="building.glb",
                       show_roof=True):
