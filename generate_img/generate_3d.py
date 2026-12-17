@@ -1,7 +1,10 @@
 import json
+from functools import lru_cache
 
 import numpy as np
 import trimesh # type: ignore
+from trimesh.visual.material import PBRMaterial # type: ignore
+from trimesh.visual.texture import TextureVisuals # type: ignore
 
 import json
 import math
@@ -31,7 +34,8 @@ WALLS
 - Build walls from room edges, using each edge as the wall centreline. A shared
   edge becomes ONE wall, never two. Split a line where it changes between
   exterior and interior.
-- Exterior walls: thickness 0.75. Interior: 0.5. Height 10. material "wall".
+- Exterior walls: thickness 0.75. Interior: 0.5. Height 10. Use material
+  "exterior_wall" outside and "wall" inside.
 - "start" is the west or south end. Walls are horizontal or vertical.
 - Every opening's "position" is measured from its wall's start, NOT from the
   room, and the opening must lie fully inside that wall without overlapping
@@ -45,15 +49,19 @@ FLOORS
 
 EXTERIOR: DESIGN IT
 - Make it look like a finished modern house with a balanced front.
-- Use modern and asthetic color palette for house walls and a bit darker shade for exterior walls so colors get visible even in high brightness
+- Use the supplied color palette exactly. Do not use pure white, blue-grey,
+  or cool grey for walls, floors, or the roof.
 - The ground floor needs one "main_door" on a front exterior wall. Promote an
   existing front door if there is one, otherwise add one into a living area.
 - Add windows to exterior walls of habitable rooms that lack them (5-6 ft at
   the front, 4 ft elsewhere) and 2 ft ventilators for bathrooms. Align them,
   repeat widths, keep 1.5 ft from corners.
-- materials: a coherent palette of #RRGGBB colours. Light "wall", contrasting
-  "trim", warm "door", muted "glass", grey "concrete".
-- roof: elevation = number of floors * 10.5, overhang 1.
+- materials: use these exact #RRGGBB colours: warm ivory "wall" #E9DCCB,
+  muted terracotta "exterior_wall" #B98262, warm white "trim" #F6F0E6,
+  walnut "door" #70452F, soft sage glass "glass" #91B9B2, warm stone
+  "concrete" #B7A58F, limestone "floor" #C8B69F, and deep warm charcoal
+  "roof" #514A43.
+- roof: elevation = number of floors * 10.5, overhang 1, material "roof".
 - boundary_walls: height 5, thickness 0.5. The gate lines up with the main door;
   gate.position is measured from the plot's left edge, assuming the house is
   centred on the plot: (plot width - footprint width) / 2 + door x - 0.25.
@@ -84,16 +92,16 @@ SCHEMA = obj(
     floors=arr(obj(floor_id=S, elevation=N, slab_thickness=N)),
     walls=arr(obj(wall_id=S, floor_id=S, start=POINT, end=POINT, thickness=N,
                   height=N, type=enum("exterior", "interior"),
-                  material=enum("wall"))),
+                  material=enum("wall", "exterior_wall"))),
     openings=arr(obj(opening_id=S, wall_id=S,
                      type=enum("main_door", "door", "window", "ventilator"),
                      position=N, width=N, height=N, sill_height=N)),
     exterior=obj(
-        roof=obj(elevation=N, overhang=N, material=enum("concrete")),
+        roof=obj(elevation=N, overhang=N, material=enum("roof")),
         boundary_walls=obj(enabled={"type": "boolean"}, height=N, thickness=N,
                            gate=obj(position=N, width=N))),
-    materials=obj(wall=COLOR, trim=COLOR, door=COLOR, glass=COLOR,
-                  concrete=COLOR),
+    materials=obj(wall=COLOR, exterior_wall=COLOR, trim=COLOR, door=COLOR,
+                  glass=COLOR, concrete=COLOR, floor=COLOR, roof=COLOR),
 )
 
 
@@ -103,10 +111,11 @@ def get_building_json(floor_plan, attempts=3):
     client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
     request = json.dumps(floor_plan.model_dump())
     contents = request
+    last_error = None
 
-    for _ in range(attempts):
+    for attempt in range(attempts):
         try:
-            print(f"Generating design: attempt {_ + 1}")
+            print(f"Generating design: attempt {attempt + 1}")
             response = client.models.generate_content(
                 model="gemini-3.5-flash-lite",
                 contents=contents,
@@ -117,12 +126,13 @@ def get_building_json(floor_plan, attempts=3):
                 ),
             )
         except Exception as error:
-            correction_error = str(error)
+            last_error = error
+            print(f"Attempt {attempt + 1} failed: {error}")
+            continue
 
-            print(f"Attempt {_ + 1} failed: {correction_error}")
-            
+        response_text = response.text
         try:
-            building = json.loads(response.text) # type: ignore
+            building = json.loads(response_text)
             floor_ids = {f["floor_id"] for f in building["floors"]}
             walls = {w["wall_id"]: w for w in building["walls"]}
             if any(w["floor_id"] not in floor_ids for w in walls.values()):
@@ -135,13 +145,27 @@ def get_building_json(floor_plan, attempts=3):
                         or o["position"] + o["width"] > length + 0.01
                         or o["sill_height"] + o["height"] > w["height"]):
                     raise ValueError(f"{o['opening_id']} does not fit its wall")
+            # Keep generated homes visually consistent instead of allowing
+            # model output to drift toward white walls and cool grey-blue slabs.
+            building["materials"] = {
+                "wall": {"color": "#E9DCCB"},
+                "exterior_wall": {"color": "#B98262"},
+                "trim": {"color": "#F6F0E6"},
+                "door": {"color": "#70452F"},
+                "glass": {"color": "#91B9B2"},
+                "concrete": {"color": "#B7A58F"},
+                "floor": {"color": "#C8B69F"},
+                "roof": {"color": "#514A43"},
+            }
             return building
         except (ValueError, KeyError, TypeError) as error:
             last_error = error
-            contents = (f"{request}\nPrevious answer:\n{response.text}\n"
+            contents = (f"{request}\nPrevious answer:\n{response_text}\n"
                         f"It failed with: {error!r}. Return a corrected one.")
 
-    raise RuntimeError(f"No valid building JSON: {last_error!r}")
+    raise RuntimeError(
+        f"No valid building JSON after {attempts} attempts: {last_error!r}"
+    ) from last_error
 
 
 def get_color(building, material_name):
@@ -151,13 +175,26 @@ def get_color(building, material_name):
     return np.array(rgb + [255], dtype=np.uint8)
 
 
+@lru_cache(maxsize=256)
+def get_pbr_material(red, green, blue, alpha):
+    rgba = np.array([red, green, blue, alpha], dtype=np.uint8)
+    return PBRMaterial(
+        name=f"color_{red:02x}{green:02x}{blue:02x}{alpha:02x}",
+        baseColorFactor=rgba,
+        metallicFactor=0.0,
+        roughnessFactor=0.85,
+    )
+
+
 def add_box(scene, name, dimensions, position, color, angle=0):
     """Add a box. position is its center, angle is around Z in radians."""
     mesh = trimesh.creation.box(extents=dimensions)
     transform = trimesh.transformations.rotation_matrix(angle, [0, 0, 1])
     transform[:3, 3] = position
     mesh.apply_transform(transform)
-    mesh.visual.face_colors = color
+    mesh.visual = TextureVisuals(
+        material=get_pbr_material(*(int(channel) for channel in color))
+    )
     scene.add_geometry(mesh, node_name=name, geom_name=name)
 
 
@@ -171,7 +208,7 @@ def add_floor(scene, floor, building):
         f"{floor['floor_id']}_slab",
         [width, length, thickness],
         [width / 2, length / 2, floor["elevation"] - thickness / 2],
-        get_color(building, "concrete"),
+        get_color(building, "floor"),
     )
 
 
@@ -186,7 +223,10 @@ def add_wall(scene, wall, openings, floor, building):
 
     angle = np.arctan2(dy, dx)
     wall_height = wall["height"]
-    color = get_color(building, wall.get("material", "concrete"))
+    default_material = (
+        "exterior_wall" if wall.get("type") == "exterior" else "wall"
+    )
+    color = get_color(building, wall.get("material", default_material))
     wall_openings = [o for o in openings if o["wall_id"] == wall["wall_id"]]
 
     points = {0.0, float(wall_length)}
@@ -262,7 +302,7 @@ def add_roof(scene, building):
         [footprint["width"] / 2,
          footprint["length"] / 2,
          roof["elevation"] - thickness / 2],
-        get_color(building, roof.get("material", "concrete")),
+        get_color(building, roof.get("material", "roof")),
     )
 
 
@@ -316,7 +356,7 @@ def add_boundary_walls(scene, building):
 
 
 def generate_3d_model(plan, output="building.glb",
-                      show_roof=False):
+                      show_roof=True):
     building = plan
     scene = trimesh.Scene()
     floors = {floor["floor_id"]: floor for floor in building["floors"]}
@@ -363,4 +403,4 @@ def generate_3D_plan(floor_plan, output="building.glb"):
     plan = get_building_json(floor_plan)
     print(plan)
     generate_3d_model(plan, output=output)
-    
+

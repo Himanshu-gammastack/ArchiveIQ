@@ -640,8 +640,6 @@ def validate_design(design: DesignSpecification):
 
 def generate_dxf(design: DesignSpecification) -> Path:
     
-    print(design)
-
     doc = ezdxf.new("R2010") # type: ignore
     msp = doc.modelspace()
 
