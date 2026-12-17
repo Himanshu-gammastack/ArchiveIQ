@@ -354,13 +354,13 @@ def generate_3d_model(plan, output="building.glb",
     transform[:3, :3] *= 0.3048
     scene.apply_transform(transform)
 
-    scene.export(output, file_type="glb")
+    scene.export(str(output), file_type="glb")
     print(f"3D model generated: {output}")
 
 
-def generate_3D_plan(floor_plan):
+def generate_3D_plan(floor_plan, output="building.glb"):
     print("REACHED FUNCTION")
     plan = get_building_json(floor_plan)
     print(plan)
-    generate_3d_model(plan)
+    generate_3d_model(plan, output=output)
     

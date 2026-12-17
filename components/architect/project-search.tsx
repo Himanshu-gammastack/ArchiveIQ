@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import DxfViewerModal from "./dxf-viewer-modal";
 import {
   Search,
   Loader2,
@@ -93,6 +94,11 @@ export default function ProjectSearch() {
   const [generatingDesign, setGeneratingDesign] = useState(false);
   const [designError, setDesignError] = useState("");
   const [showDesignDetails, setShowDesignDetails] = useState(false);
+  const [generatedDxf, setGeneratedDxf] = useState<{
+    file: Blob;
+    filename: string;
+    design: object;
+  } | null>(null);
   const [designParameters, setDesignParameters] = useState({
     length: "",
     width: "",
@@ -344,9 +350,11 @@ export default function ProjectSearch() {
         file_base64?: unknown;
         filename?: unknown;
       };
+      const design = payload.design;
       if (
-        !payload.design ||
-        typeof payload.design !== "object" ||
+        !design ||
+        typeof design !== "object" ||
+        Array.isArray(design) ||
         typeof payload.file_base64 !== "string" ||
         typeof payload.filename !== "string"
       ) {
@@ -361,14 +369,7 @@ export default function ProjectSearch() {
       if (blob.size === 0)
         throw new Error("The design service returned an empty file.");
 
-      const objectUrl = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = objectUrl;
-      link.download = payload.filename;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      URL.revokeObjectURL(objectUrl);
+      setGeneratedDxf({ file: blob, filename: payload.filename, design });
       setShowDesignDetails(false);
     } catch (err) {
       if (err instanceof Error) {
@@ -707,7 +708,7 @@ export default function ProjectSearch() {
                     Create a design from your search
                   </p>
                   <p className="mt-1 text-sm text-(--muted-text)">
-                    Generate and download a DXF based on your request.
+                    Generate and preview a DXF based on your request.
                   </p>
                 </div>
                 <button
@@ -906,6 +907,15 @@ export default function ProjectSearch() {
             </div>
           </form>
         </div>
+      )}
+
+      {generatedDxf && (
+        <DxfViewerModal
+          file={generatedDxf.file}
+          filename={generatedDxf.filename}
+          design={generatedDxf.design}
+          onClose={() => setGeneratedDxf(null)}
+        />
       )}
     </section>
   );

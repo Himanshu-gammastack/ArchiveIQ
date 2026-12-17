@@ -8,11 +8,12 @@ from pathlib import Path
 import ezdxf
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from google import genai
 from google.genai import types
 from pydantic import BaseModel, Field
 from pathlib import Path
+from starlette.background import BackgroundTask
 from generate_3d import generate_3D_plan
 
 
@@ -900,8 +901,15 @@ def create_design(request: DesignRequest, want_3d = False):
     )
 
 @app.post("/api/design/generate-3d")
-def generate_3d(request):
-    generate_3D_plan(request)
+def generate_3d(request: DesignSpecification):
+    output_path = OUTPUT_DIR / f"building_{uuid.uuid4().hex[:8]}.glb"
+    generate_3D_plan(request, output_path)
+    return FileResponse(
+        path=output_path,
+        media_type="model/gltf-binary",
+        filename="generated-exterior.glb",
+        background=BackgroundTask(output_path.unlink, missing_ok=True),
+    )
 
 @app.get("/")
 def health_check():
