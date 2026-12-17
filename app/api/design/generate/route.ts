@@ -50,21 +50,35 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const dxf = await upstreamResponse.arrayBuffer();
-    const contentType = upstreamResponse.headers.get("content-type") || "application/dxf";
-    if (contentType.includes("application/json")) {
+    let payload: unknown;
+    try {
+      payload = await upstreamResponse.json();
+    } catch {
       return NextResponse.json(
-        { error: "The design service returned JSON instead of a DXF file." },
+        { error: "The design service returned an invalid response." },
         { status: 502 },
       );
     }
 
-    return new NextResponse(dxf, {
-      headers: {
-        "Content-Type": contentType,
-        "Content-Disposition": 'attachment; filename="generated-design.dxf"',
-        "Cache-Control": "no-store",
-      },
+    if (
+      !payload ||
+      typeof payload !== "object" ||
+      !("design" in payload) ||
+      !payload.design ||
+      typeof payload.design !== "object" ||
+      !("file_base64" in payload) ||
+      typeof payload.file_base64 !== "string" ||
+      !("filename" in payload) ||
+      typeof payload.filename !== "string"
+    ) {
+      return NextResponse.json(
+        { error: "The design service returned an invalid response." },
+        { status: 502 },
+      );
+    }
+
+    return NextResponse.json(payload, {
+      headers: { "Cache-Control": "no-store" },
     });
   } catch (error) {
     console.error("Design generation proxy error:", error);

@@ -2,12 +2,13 @@
 import os
 import json
 import uuid
+import base64
 from pathlib import Path
 
 import ezdxf
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import JSONResponse
 from google import genai
 from google.genai import types
 from pydantic import BaseModel, Field
@@ -861,10 +862,15 @@ def create_design(request: DesignRequest, want_3d = False):
 
             dxf_path = generate_dxf(design)
             if want_3d: return design
-            return FileResponse(
-                path=dxf_path,
-                media_type="application/dxf",
-                filename=dxf_path.name,
+            
+            return JSONResponse(
+                content={
+                    "design": design.model_dump(),
+                    "file_base64": base64.b64encode(
+                        dxf_path.read_bytes()
+                    ).decode("ascii"),
+                    "filename": dxf_path.name,
+                }
             )
 
         except Exception as error:
@@ -894,10 +900,8 @@ def create_design(request: DesignRequest, want_3d = False):
     )
 
 @app.post("/api/design/generate-3d")
-def generate_3d(request:DesignRequest):
-    design = create_design(request, want_3d=True)
-    print("DESIGN IS GENERATED!!!!")
-    generate_3D_plan(design)
+def generate_3d(request):
+    generate_3D_plan(request)
 
 @app.get("/")
 def health_check():

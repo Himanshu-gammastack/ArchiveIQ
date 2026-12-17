@@ -339,14 +339,32 @@ export default function ProjectSearch() {
         throw new Error(message);
       }
 
-      const blob = await response.blob();
+      const payload = (await response.json()) as {
+        design?: unknown;
+        file_base64?: unknown;
+        filename?: unknown;
+      };
+      if (
+        !payload.design ||
+        typeof payload.design !== "object" ||
+        typeof payload.file_base64 !== "string" ||
+        typeof payload.filename !== "string"
+      ) {
+        throw new Error("The design service returned an invalid response.");
+      }
+
+      const fileBytes = Uint8Array.from(
+        atob(payload.file_base64),
+        (character) => character.charCodeAt(0),
+      );
+      const blob = new Blob([fileBytes], { type: "application/dxf" });
       if (blob.size === 0)
         throw new Error("The design service returned an empty file.");
 
       const objectUrl = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = objectUrl;
-      link.download = "generated-design.dxf";
+      link.download = payload.filename;
       document.body.appendChild(link);
       link.click();
       link.remove();
