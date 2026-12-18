@@ -357,7 +357,7 @@ def add_boundary_walls(scene, building):
 #! ROOF TRUE / FALSE
 
 def generate_3d_model(plan, output="building.glb",
-                      show_roof=True):
+                      show_roof=False):
     building = plan
     scene = trimesh.Scene()
     floors = {floor["floor_id"]: floor for floor in building["floors"]}
@@ -400,8 +400,6 @@ def generate_3d_model(plan, output="building.glb",
 
 
 def generate_3D_plan(floor_plan, output="building.glb"):
-    print("REACHED FUNCTION")
     plan = get_building_json(floor_plan)
-    print(plan)
     generate_3d_model(plan, output=output)
 

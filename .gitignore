@@ -44,3 +44,4 @@ temp
 __pycache__
 venv
 generate_img/generated
+bulk_upload
