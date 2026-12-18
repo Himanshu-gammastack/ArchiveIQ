@@ -399,6 +399,69 @@ export default function ProjectSearch() {
     clearSearchState();
   }
 
+  const isPerfectMatch = (project: SearchResult) =>
+    typeof project.matched_count === "number" &&
+    typeof project.total_filters === "number" &&
+    project.total_filters > 0 &&
+    project.matched_count === project.total_filters;
+  const perfectMatches = results.filter(isPerfectMatch);
+  const similarResults = results.filter((project) => !isPerfectMatch(project));
+
+  function renderProjectCard(project: SearchResult) {
+    return (
+      <Link
+        href={`/architect/projects/${project.project_id}`}
+        key={project.project_id}
+        className="rounded-xl border border-(--border) bg-(--surface) p-5 transition hover:border-red-500/50 hover:bg-(--surface-secondary)"
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h5 className="font-semibold">{project.project_name}</h5>
+            {typeof project.matched_count === "number" &&
+              typeof project.total_filters === "number" &&
+              project.total_filters > 0 && (
+                <span
+                  className={`mt-2 inline-flex rounded-full px-2.5 py-1 text-xs font-medium ${
+                    isPerfectMatch(project)
+                      ? "bg-green-500/10 text-green-500"
+                      : "bg-yellow-500/10 text-yellow-600"
+                  }`}
+                >
+                  {isPerfectMatch(project)
+                    ? "Perfect match"
+                    : `Partial match · ${project.matched_count}/${project.total_filters} filters matching`}
+                </span>
+              )}
+          </div>
+
+          {project.similarity !== null && (
+            <span className="shrink-0 rounded-full bg-blue-500/10 px-2 py-1 text-xs text-blue-500">
+              {(project.similarity * 100).toFixed(1)}% design similarity
+            </span>
+          )}
+        </div>
+
+        <p className="mt-2 line-clamp-2 text-sm text-(--muted-text)">
+          {project.project_description || "No user provided project description"}
+        </p>
+
+        <div className="mt-4 grid grid-cols-2 gap-3 text-sm">
+          <Parameter label="Bedrooms" value={project.parameters?.bedrooms} />
+          <Parameter label="Toilets" value={project.parameters?.toilets} />
+          <Parameter label="Floors" value={project.parameters?.floors} />
+          <Parameter
+            label="Area"
+            value={project.parameters?.area !== null && project.parameters?.area !== undefined
+              ? `${project.parameters.area} sq ft`
+              : null}
+          />
+        </div>
+
+        <p className="mt-4 text-xs font-medium text-red-500">View project →</p>
+      </Link>
+    );
+  }
+
   return (
     <section className="mt-10">
       {/* Header */}
@@ -744,77 +807,24 @@ export default function ProjectSearch() {
               </p>
             </div>
           ) : (
-            <div className="grid gap-4 md:grid-cols-2">
-              {results.map((project) => (
-                <Link
-                  href={`/architect/projects/${project.project_id}`}
-                  key={project.project_id}
-                  className="rounded-xl border border-(--border) bg-(--surface) p-5 transition hover:border-red-500/50 hover:bg-(--surface-secondary)"
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <h5 className="font-semibold">{project.project_name}</h5>
-                      {typeof project.matched_count === "number" &&
-                        typeof project.total_filters === "number" &&project.total_filters != 0 && (
-                          <span
-                            className={`mt-2 inline-flex rounded-full px-2.5 py-1 text-xs font-medium ${
-                              project.matched_count === project.total_filters
-                                ? "bg-green-500/10 text-green-500"
-                                : "bg-yellow-500/10 text-yellow-600"
-                            }`}
-                          >
-                            {project.matched_count === project.total_filters
-                              ? "Perfect match"
-                              : `Partial match · ${project.matched_count}/${project.total_filters} filters matching`}
-                          </span>
-                        )}
-                    </div>
-
-                    {project.similarity !== null && (
-                      <span className="shrink-0 rounded-full bg-blue-500/10 px-2 py-1 text-xs text-blue-500">
-                        {(project.similarity * 100).toFixed(1)}% design
-                        similarity
-                      </span>
-                    )}
+            <div className="space-y-8">
+              {perfectMatches.length > 0 && (
+                <section>
+                  <h5 className="mb-3 text-base font-semibold">Perfect matches</h5>
+                  <div className="grid gap-4 md:grid-cols-2">
+                    {perfectMatches.map(renderProjectCard)}
                   </div>
+                </section>
+              )}
 
-                  <p className="mt-2 line-clamp-2 text-sm text-(--muted-text)">
-                    {project.project_description ||
-                      "No user provided project description"}
-                  </p>
-
-                  <div className="mt-4 grid grid-cols-2 gap-3 text-sm">
-                    <Parameter
-                      label="Bedrooms"
-                      value={project.parameters?.bedrooms}
-                    />
-
-                    <Parameter
-                      label="Toilets"
-                      value={project.parameters?.toilets}
-                    />
-
-                    <Parameter
-                      label="Floors"
-                      value={project.parameters?.floors}
-                    />
-
-                    <Parameter
-                      label="Area"
-                      value={
-                        project.parameters?.area !== null &&
-                        project.parameters?.area !== undefined
-                          ? `${project.parameters.area} sq ft`
-                          : null
-                      }
-                    />
+              {similarResults.length > 0 && (
+                <section>
+                  <h5 className="mb-3 text-base font-semibold">Similar results</h5>
+                  <div className="grid gap-4 md:grid-cols-2">
+                    {similarResults.map(renderProjectCard)}
                   </div>
-
-                  <p className="mt-4 text-xs font-medium text-red-500">
-                    View project →
-                  </p>
-                </Link>
-              ))}
+                </section>
+              )}
             </div>
           )}
         </div>
