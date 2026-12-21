@@ -26,32 +26,10 @@ INPUT CONVENTIONS
 - An opening is on that side of its room. "position" is the distance to its
   near edge from the room's west end (north/south) or south end (east/west).
 
-INTERIOR: PRESERVE IT
-- Never move, resize, rename, add or remove any indoor room / wall. Keep every given
-  opening at the same place and width. Preserve outdoor areas as site surfaces,
-  not as enclosed rooms.
-- If rooms do not start at (0,0), shift everything so they do.
-
-WALLS
-- Build walls from room edges, using each edge as the wall centreline. A shared
-  edge becomes ONE wall, never two. Split a line where it changes between
-  exterior and interior.
-- Exterior walls: thickness 0.75. Interior: 0.5. Height 10. Use material
-  "exterior_wall" outside and "wall" inside.
-- Terrace parapets: add 5 ft high exterior walls on terrace edges open to the
-  exterior. Keep any wall shared with an enclosed room full height (10 ft),
-  and do not duplicate that shared wall.
-- "start" is the west or south end. Walls are horizontal or vertical.
-- Every opening's "position" is measured from its wall's start, NOT from the
-  room, and the opening must lie fully inside that wall without overlapping
-  another.
-- Heights/sills: main_door 8/0, door 7/0, window 4.5/2.5, ventilator 1.5/6.5.
-
-FLOORS
-- floor_id "floor_0", "floor_1"... elevation = floor_number * 10.5,
-  slab_thickness 0.5. wall_id and opening_id are unique across floors.
-- building_footprint is the bounding box of enclosed building rooms; exclude
-  outdoor site areas.
+GEOMETRY: PRESERVE IT
+- The submitted floor plan is authoritative. Do not redraw or return its rooms,
+  walls, or openings; the renderer builds them directly from the input.
+- Design only the facade style, roof, and material palette requested below.
 
 EXTERIOR: DESIGN IT
 - Make it look like a finished modern house with a balanced front.
@@ -68,11 +46,8 @@ EXTERIOR: DESIGN IT
   modern_tropical (deep shades and vertical fins), warm_contemporary (warm
   cladding and a framed entry), minimalist (crisp planes and a restrained
   canopy), or urban_geometric (asymmetric bands and vertical accents).
-- The ground floor needs one "main_door" on a front exterior wall. Promote an
-  existing front door if there is one, otherwise add one into a living area.
-- Add windows to exterior walls of habitable rooms that lack them (5-6 ft at
-  the front, 4 ft elsewhere) and 2 ft ventilators for bathrooms. Align them,
-  repeat widths, keep 1.5 ft from corners.
+- Keep all existing doors and windows exactly where the floor plan places them.
+- Use the existing ground-floor entrance as the visual focus of the facade.
 - Choose a different suitable #RRGGBB color for each material: wall,
   exterior_wall, trim, door, glass, concrete, floor, roof, garden, pool, and
   courtyard. The garden, pool, and courtyard colors should clearly suit their
@@ -81,12 +56,14 @@ EXTERIOR: DESIGN IT
   patios, balconies, and terraces) are site areas, not enclosed rooms. Preserve
   their given positions and dimensions and do not count them as interior
   rooms. Do not add full-height enclosing walls around open-to-sky areas;
-  terraces get only the 5 ft parapets described above on their exposed edges.
+  exposed outdoor edges on the ground floor and terraces get 5 ft half-walls.
+  Do not extend these walls to plot or setback boundaries.
   They receive a distinct surface finish: garden/landscape, water, or outdoor
   paving as appropriate.
 - roof: elevation = number of floors * 10.5, overhang 1, material "roof".
 
-Return only JSON matching the schema."""
+Return only the facade style, roof specification, and material palette in JSON
+matching the schema. Do not include room, wall, or opening geometry."""
 
 
 class GeminiHighDemandError(RuntimeError):
@@ -116,17 +93,19 @@ def obj(**props):
     return {"type": "object", "properties": props, "required": list(props)}
 
 
-def arr(items):
-    return {"type": "array", "items": items}
-
-
 def enum(*values):
     return {"type": "string", "enum": list(values)}
 
 
+def floor_plan_data(floor_plan):
+    if hasattr(floor_plan, "model_dump"):
+        return floor_plan.model_dump()
+    if isinstance(floor_plan, dict):
+        return floor_plan
+    raise TypeError("The floor plan must be a model or dictionary")
+
+
 N, S = {"type": "number"}, {"type": "string"}
-POINT = obj(x=N, y=N)
-SIZE = obj(width=N, length=N)
 COLOR = obj(color=S)
 FACADE_STYLES = (
     "modern_tropical",
@@ -136,14 +115,6 @@ FACADE_STYLES = (
 )
 
 SCHEMA = obj(
-    building=obj(plot=SIZE, building_footprint=SIZE),
-    floors=arr(obj(floor_id=S, elevation=N, slab_thickness=N)),
-    walls=arr(obj(wall_id=S, floor_id=S, start=POINT, end=POINT, thickness=N,
-                  height=N, type=enum("exterior", "interior"),
-                  material=enum("wall", "exterior_wall"))),
-    openings=arr(obj(opening_id=S, wall_id=S,
-                     type=enum("main_door", "door", "window", "ventilator"),
-                     position=N, width=N, height=N, sill_height=N)),
     facade=obj(style=enum(*FACADE_STYLES)),
     exterior=obj(
         roof=obj(elevation=N, overhang=N, material=enum("roof")),
@@ -155,10 +126,10 @@ SCHEMA = obj(
 
 
 def get_building_json(floor_plan, attempts=3, feedback=None):
-    """floor_plan (dict) -> building JSON (dict) for the 3D model script."""
+    """Generate facade, roof, and material metadata for the floor plan."""
     load_dotenv()
     client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
-    request = json.dumps(floor_plan.model_dump())
+    request = json.dumps(floor_plan_data(floor_plan))
     contents = request
     if feedback:
         contents = (
@@ -198,18 +169,6 @@ def get_building_json(floor_plan, attempts=3, feedback=None):
                 or facade.get("style") not in FACADE_STYLES
             ):
                 raise ValueError("The facade must use a supported design style")
-            floor_ids = {f["floor_id"] for f in building["floors"]}
-            walls = {w["wall_id"]: w for w in building["walls"]}
-            if any(w["floor_id"] not in floor_ids for w in walls.values()):
-                raise ValueError("A wall refers to an unknown floor_id")
-            for o in building["openings"]:
-                w = walls[o["wall_id"]]
-                length = math.dist((w["start"]["x"], w["start"]["y"]),
-                                   (w["end"]["x"], w["end"]["y"]))
-                if (o["position"] < 0
-                        or o["position"] + o["width"] > length + 0.01
-                        or o["sill_height"] + o["height"] > w["height"]):
-                    raise ValueError(f"{o['opening_id']} does not fit its wall")
             for name, material in building["materials"].items():
                 color = material.get("color", "")
                 if not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
@@ -247,21 +206,33 @@ OUTDOOR_SURFACE_KEYWORDS = {
 }
 
 
+def get_outdoor_surface_type(room):
+    label = f"{room.get('name', '')} {room.get('room_type', '')}".lower()
+    return next(
+        (kind for kind, words in OUTDOOR_SURFACE_KEYWORDS.items()
+         if any(re.search(rf"\b{re.escape(word)}\b", label)
+                for word in words)),
+        None,
+    )
+
+
+def is_outdoor_room(room):
+    return (
+        str(room.get("zone", "")).lower() == "outdoor"
+        or get_outdoor_surface_type(room) is not None
+    )
+
+
 def get_outdoor_areas(floor_plan):
     """Return outdoor plan spaces as surface features, not interior rooms."""
-    data = (floor_plan.model_dump() if hasattr(floor_plan, "model_dump")
-            else floor_plan)
+    data = floor_plan_data(floor_plan)
     features = []
     for floor_index, floor in enumerate(data.get("floors", [])):
+        floor_index = int(floor.get("floor_number", floor_index))
         for room in floor.get("rooms", []):
             label = f"{room.get('name', '')} {room.get('room_type', '')}".lower()
             zone = str(room.get("zone", "")).lower()
-            surface_type = next(
-                (kind for kind, words in OUTDOOR_SURFACE_KEYWORDS.items()
-                 if any(re.search(rf"\b{re.escape(word)}\b", label)
-                        for word in words)),
-                None,
-            )
+            surface_type = get_outdoor_surface_type(room)
             if zone != "outdoor" and surface_type is None:
                 continue
             if surface_type is None:
@@ -278,8 +249,497 @@ def get_outdoor_areas(floor_plan):
                 "is_balcony": bool(
                     re.search(r"\bbalcony\b", label)
                 ),
+                "is_terrace": bool(
+                    re.search(r"\bterrace\b", label)
+                ),
             })
     return features
+
+
+def build_room_edge_walls(rooms, floor_id, wall_height, wall_settings):
+    """Create one wall per room-edge segment, including shared partitions."""
+    edge_groups = {}
+    for room_index, room in enumerate(rooms):
+        outdoor = is_outdoor_room(room)
+        ground_outdoor = floor_id == "floor_0" and outdoor
+        is_terrace = bool(
+            re.search(
+                r"\bterrace\b",
+                f"{room.get('name', '')} {room.get('room_type', '')}".lower(),
+            )
+        )
+        if outdoor and not is_terrace and not ground_outdoor:
+            continue
+
+        room_id = str(room.get("id") or room.get("name") or room_index)
+        x0, y0 = float(room["x"]), float(room["y"])
+        x1 = x0 + float(room["width"])
+        y1 = y0 + float(room["length"])
+        edge_type = (
+            "terrace" if is_terrace
+            else "outdoor" if ground_outdoor
+            else "room"
+        )
+        edges = (
+            ("horizontal", y0, x0, x1),
+            ("horizontal", y1, x0, x1),
+            ("vertical", x0, y0, y1),
+            ("vertical", x1, y0, y1),
+        )
+        for orientation, coordinate, start, end in edges:
+            key = (orientation, round(coordinate, 4))
+            edge_groups.setdefault(key, []).append(
+                (start, end, room_id, edge_type)
+            )
+
+    exterior_thickness = wall_settings.get("external_wall_thickness", 0.75)
+    interior_thickness = wall_settings.get("internal_wall_thickness", 0.5)
+    walls = []
+    for (orientation, coordinate), edges in sorted(edge_groups.items()):
+        endpoints = sorted({
+            point for start, end, _, _ in edges for point in (start, end)
+        })
+        segments = []
+        for start, end in zip(endpoints, endpoints[1:]):
+            midpoint = (start + end) / 2
+            active = [
+                edge for edge in edges
+                if edge[0] <= midpoint < edge[1]
+            ]
+            room_ids = {
+                edge[2] for edge in active if edge[3] == "room"
+            }
+            has_half_wall = any(
+                edge[3] in ("terrace", "outdoor") for edge in active
+            )
+            if room_ids:
+                wall_type = "interior" if len(room_ids) > 1 else "exterior"
+            elif has_half_wall:
+                wall_type = "parapet"
+            else:
+                continue
+
+            if segments and segments[-1][2] == wall_type and abs(
+                segments[-1][1] - start
+            ) < 1e-5:
+                segments[-1] = (segments[-1][0], end, wall_type)
+            else:
+                segments.append((start, end, wall_type))
+
+        for start, end, wall_type in segments:
+            if orientation == "horizontal":
+                wall_start = {"x": start, "y": coordinate}
+                wall_end = {"x": end, "y": coordinate}
+            else:
+                wall_start = {"x": coordinate, "y": start}
+                wall_end = {"x": coordinate, "y": end}
+            exterior = wall_type in ("exterior", "parapet")
+            walls.append({
+                "wall_id": f"{floor_id}_wall_{len(walls)}",
+                "floor_id": floor_id,
+                "start": wall_start,
+                "end": wall_end,
+                "thickness": (
+                    exterior_thickness if exterior else interior_thickness
+                ),
+                "height": 5.0 if wall_type == "parapet" else wall_height,
+                "type": "exterior" if exterior else "interior",
+                "material": "exterior_wall" if exterior else "wall",
+                "is_half_wall": wall_type == "parapet",
+            })
+    return walls
+
+
+def uncovered_wall_segments(wall, existing_walls):
+    """Return candidate wall spans not already covered by source walls."""
+    start, end = wall["start"], wall["end"]
+    horizontal = abs(end["y"] - start["y"]) < 1e-5
+    coordinate = start["y"] if horizontal else start["x"]
+    axis = "x" if horizontal else "y"
+    candidate_start, candidate_end = sorted((start[axis], end[axis]))
+    covered = []
+
+    for existing in existing_walls:
+        existing_start, existing_end = existing["start"], existing["end"]
+        existing_horizontal = (
+            abs(existing_end["y"] - existing_start["y"]) < 1e-5
+        )
+        if horizontal != existing_horizontal:
+            continue
+        existing_coordinate = (
+            existing_start["y"] if horizontal else existing_start["x"]
+        )
+        tolerance = max(0.05, float(existing.get("thickness", 0)) / 2 + 0.05)
+        if abs(existing_coordinate - coordinate) > tolerance:
+            continue
+
+        interval = sorted((existing_start[axis], existing_end[axis]))
+        left = max(candidate_start, interval[0])
+        right = min(candidate_end, interval[1])
+        if right > left:
+            covered.append((left, right))
+
+    spans = []
+    cursor = candidate_start
+    for left, right in sorted(covered):
+        if left > cursor:
+            spans.append((cursor, left))
+        cursor = max(cursor, right)
+    if cursor < candidate_end:
+        spans.append((cursor, candidate_end))
+
+    result = []
+    for span_index, (left, right) in enumerate(spans):
+        segment = dict(wall)
+        segment["wall_id"] = f"{wall['wall_id']}_uncovered_{span_index}"
+        segment["start"] = dict(start)
+        segment["end"] = dict(end)
+        segment["start"][axis] = left
+        segment["end"][axis] = right
+        result.append(segment)
+    return result
+
+
+def resolve_opening_wall(opening, rooms, walls, origin):
+    wall_id = opening.get("wall_id")
+    if wall_id is not None:
+        wall_id = str(wall_id)
+        if not any(wall["wall_id"] == wall_id for wall in walls):
+            raise ValueError(
+                f"Opening {opening.get('id', '')} references unknown wall "
+                f"{wall_id}"
+            )
+        return wall_id, float(opening["position"]), None
+
+    room_ref = opening.get("room_id", opening.get("room"))
+    room_lookup = {}
+    for room in rooms:
+        if room.get("id") is not None:
+            room_lookup[str(room["id"])] = room
+        if room.get("name") is not None:
+            room_lookup[str(room["name"])] = room
+    room = room_lookup.get(str(room_ref))
+    if room is None:
+        raise ValueError(
+            f"Opening references unknown room {room_ref!r}"
+        )
+
+    side = str(opening.get("wall", "")).lower()
+    room_x = float(room["x"]) - origin[0]
+    room_y = float(room["y"]) - origin[1]
+    room_width = float(room["width"])
+    room_length = float(room["length"])
+    position = float(opening["position"])
+    width = float(opening["width"])
+    if side in ("north", "south"):
+        coordinate = room_y + (room_length if side == "north" else 0)
+        opening_start = room_x + position
+        opening_end = opening_start + width
+        horizontal = True
+    elif side in ("east", "west"):
+        coordinate = room_x + (room_width if side == "east" else 0)
+        opening_start = room_y + position
+        opening_end = opening_start + width
+        horizontal = False
+    else:
+        raise ValueError(f"Opening has invalid wall side {side!r}")
+
+    for wall in walls:
+        start, end = wall["start"], wall["end"]
+        is_horizontal = abs(end["y"] - start["y"]) < 1e-5
+        if is_horizontal != horizontal:
+            continue
+        wall_coordinate = start["y"] if horizontal else start["x"]
+        wall_start = min(
+            start["x"] if horizontal else start["y"],
+            end["x"] if horizontal else end["y"],
+        )
+        wall_end = max(
+            start["x"] if horizontal else start["y"],
+            end["x"] if horizontal else end["y"],
+        )
+        if (
+            abs(wall_coordinate - coordinate) < 0.05
+            and wall_start - 1e-5 <= opening_start
+            and opening_end <= wall_end + 1e-5
+        ):
+            return wall["wall_id"], opening_start - wall_start, room
+
+    raise ValueError(
+        f"Opening in room {room_ref!r} does not align with a generated wall"
+    )
+
+
+def build_floor_plan_geometry(floor_plan):
+    """Create renderer geometry from the authoritative floor-plan input."""
+    data = floor_plan_data(floor_plan)
+    source_floors = sorted(
+        data.get("floors", []),
+        key=lambda floor: int(floor.get("floor_number", 0)),
+    )
+    if not source_floors:
+        raise ValueError("The floor plan must contain at least one floor")
+
+    indoor_rooms = [
+        room
+        for floor in source_floors
+        for room in floor.get("rooms", [])
+        if not is_outdoor_room(room)
+    ]
+    if not indoor_rooms:
+        raise ValueError("The floor plan must contain at least one indoor room")
+
+    origin_x = min(float(room["x"]) for room in indoor_rooms)
+    origin_y = min(float(room["y"]) for room in indoor_rooms)
+    footprint_width = max(
+        float(room["x"]) + float(room["width"]) for room in indoor_rooms
+    ) - origin_x
+    footprint_length = max(
+        float(room["y"]) + float(room["length"]) for room in indoor_rooms
+    ) - origin_y
+    plot_width = float(data.get("plot_width") or footprint_width)
+    plot_length = float(data.get("plot_length") or footprint_length)
+    if plot_width <= 0 or plot_length <= 0:
+        raise ValueError("Plot dimensions must be positive")
+
+    wall_settings = data.get("wall_settings") or {}
+    floors, walls, floor_rooms = [], [], {}
+    elevation = 0.0
+    for floor_index, source_floor in enumerate(source_floors):
+        floor_number = int(source_floor.get("floor_number", floor_index))
+        floor_id = f"floor_{floor_number}"
+        floor_rooms[floor_id] = source_floor.get("rooms", [])
+        floor_height = float(
+            source_floor.get("floor_to_floor_height") or 10.5
+        )
+        slab_thickness = float(source_floor.get("slab_thickness") or 0.5)
+        wall_height = float(
+            source_floor.get("wall_height")
+            or max(0.1, floor_height - slab_thickness)
+        )
+        floors.append({
+            "floor_id": floor_id,
+            "elevation": elevation,
+            "slab_thickness": slab_thickness,
+        })
+
+        source_walls = source_floor.get("walls") or []
+        if source_walls:
+            floor_source_walls = []
+            for wall_index, source_wall in enumerate(source_walls):
+                wall_type = str(
+                    source_wall.get("wall_type", source_wall.get("type", "interior"))
+                ).lower()
+                start = source_wall.get("start", {})
+                end = source_wall.get("end", {})
+                start_x = float(source_wall.get("start_x", start.get("x")))
+                start_y = float(source_wall.get("start_y", start.get("y")))
+                end_x = float(source_wall.get("end_x", end.get("x")))
+                end_y = float(source_wall.get("end_y", end.get("y")))
+                exterior = wall_type in ("exterior", "parapet")
+                normalized_wall = {
+                    "wall_id": str(
+                        source_wall.get("id")
+                        or source_wall.get("wall_id")
+                        or f"{floor_id}_wall_{wall_index}"
+                    ),
+                    "floor_id": floor_id,
+                    "start": {
+                        "x": start_x - origin_x,
+                        "y": start_y - origin_y,
+                    },
+                    "end": {
+                        "x": end_x - origin_x,
+                        "y": end_y - origin_y,
+                    },
+                    "thickness": float(
+                        source_wall.get(
+                            "thickness",
+                            wall_settings.get(
+                                "external_wall_thickness"
+                                if exterior else "internal_wall_thickness",
+                                0.75 if exterior else 0.5,
+                            ),
+                        )
+                    ),
+                    "height": float(
+                        source_wall.get(
+                            "height",
+                            5.0 if wall_type == "parapet" else wall_height,
+                        )
+                    ),
+                    "type": "exterior" if exterior else "interior",
+                    "material": (
+                        "exterior_wall" if exterior else "wall"
+                    ),
+                    "is_half_wall": wall_type == "parapet",
+                }
+                floor_source_walls.append(normalized_wall)
+                walls.append(normalized_wall)
+
+            if floor_id == "floor_0":
+                outdoor_edges = build_room_edge_walls(
+                    source_floor.get("rooms", []),
+                    floor_id,
+                    wall_height,
+                    wall_settings,
+                )
+                for candidate in outdoor_edges:
+                    if candidate["height"] != 5.0:
+                        continue
+                    candidate["start"]["x"] -= origin_x
+                    candidate["start"]["y"] -= origin_y
+                    candidate["end"]["x"] -= origin_x
+                    candidate["end"]["y"] -= origin_y
+                    walls.extend(
+                        uncovered_wall_segments(candidate, floor_source_walls)
+                    )
+        else:
+            derived = build_room_edge_walls(
+                source_floor.get("rooms", []),
+                floor_id,
+                wall_height,
+                wall_settings,
+            )
+            for wall in derived:
+                wall["start"]["x"] -= origin_x
+                wall["start"]["y"] -= origin_y
+                wall["end"]["x"] -= origin_x
+                wall["end"]["y"] -= origin_y
+            walls.extend(derived)
+
+        elevation += floor_height
+
+    openings = []
+    for floor_index, source_floor in enumerate(source_floors):
+        floor_number = int(source_floor.get("floor_number", floor_index))
+        floor_id = f"floor_{floor_number}"
+        floor_walls = [
+            wall for wall in walls if wall["floor_id"] == floor_id
+        ]
+        room_lookup = {}
+        for room in source_floor.get("rooms", []):
+            if room.get("id") is not None:
+                room_lookup[str(room["id"])] = room
+            if room.get("name") is not None:
+                room_lookup[str(room["name"])] = room
+
+        floor_openings = []
+        for opening_index, source_opening in enumerate(
+            source_floor.get("openings", [])
+        ):
+            wall_id, position, matched_room = resolve_opening_wall(
+                source_opening,
+                source_floor.get("rooms", []),
+                floor_walls,
+                (origin_x, origin_y),
+            )
+            room_ref = source_opening.get(
+                "room_id", source_opening.get("room")
+            )
+            room = matched_room or room_lookup.get(str(room_ref))
+            label = "" if room is None else str(
+                room.get("name", room.get("room_type", ""))
+            ).lower()
+            source_type = str(source_opening.get("type", "")).lower()
+            if source_type not in ("door", "window"):
+                raise ValueError(
+                    f"Opening has unsupported type {source_type!r}"
+                )
+            is_ventilator = (
+                source_type == "window" and "bath" in label
+            )
+            sill = source_opening.get(
+                "sill_height", source_opening.get("sill")
+            )
+            default_height = (
+                1.5 if is_ventilator
+                else 4.0 if source_type == "window"
+                else 7.0
+            )
+            floor_openings.append({
+                "opening_id": str(
+                    source_opening.get("id")
+                    or source_opening.get("opening_id")
+                    or f"{floor_id}_opening_{opening_index}"
+                ),
+                "floor_id": floor_id,
+                "wall_id": wall_id,
+                "type": "ventilator" if is_ventilator else source_type,
+                "position": position,
+                "width": float(source_opening["width"]),
+                "height": float(
+                    source_opening.get("height") or default_height
+                ),
+                "sill_height": float(
+                    sill if sill is not None
+                    else 6.5 if is_ventilator
+                    else 2.5 if source_type == "window"
+                    else 0
+                ),
+                "_source_type": source_type,
+                "_source_height": source_opening.get("height"),
+                "_connects_to": source_opening.get("connects_to"),
+            })
+
+        if floor_number == 0:
+            front_walls = [
+                wall for wall in floor_walls
+                if wall["type"] == "exterior"
+                and not wall.get("is_half_wall")
+                and abs(wall["start"]["y"] - wall["end"]["y"]) < 1e-5
+            ]
+            if front_walls:
+                front_y = min(wall["start"]["y"] for wall in front_walls)
+                front_wall_ids = {
+                    wall["wall_id"] for wall in front_walls
+                    if abs(wall["start"]["y"] - front_y) < 1e-5
+                }
+                entrance_candidates = [
+                    opening for opening in floor_openings
+                    if opening["_source_type"] == "door"
+                    and opening["wall_id"] in front_wall_ids
+                ]
+                entrance = next(
+                    (
+                        opening for opening in entrance_candidates
+                        if opening["_connects_to"] == "outside"
+                    ),
+                    entrance_candidates[0] if entrance_candidates else None,
+                )
+                if entrance is not None:
+                    entrance["type"] = "main_door"
+                    if entrance["_source_height"] is None:
+                        entrance["height"] = 8.0
+
+        for opening in floor_openings:
+            opening.pop("_source_type")
+            opening.pop("_source_height")
+            opening.pop("_connects_to")
+            openings.append(opening)
+
+    return {
+        "geometry": {
+            "building": {
+                "building_footprint": {
+                    "width": footprint_width,
+                    "length": footprint_length,
+                },
+                "plot_width": plot_width,
+                "plot_length": plot_length,
+                "plot": {
+                    "width": plot_width,
+                    "length": plot_length,
+                },
+            },
+            "floors": floors,
+            "walls": walls,
+            "openings": openings,
+        },
+        "origin": (origin_x, origin_y),
+        "source_floors": source_floors,
+        "floor_rooms": floor_rooms,
+    }
 
 
 @lru_cache(maxsize=256)
@@ -354,7 +814,7 @@ def add_outdoor_areas(scene, areas, building, floors):
         name = f"outdoor_{area['type']}_{area['id']}"
         scene.add_geometry(mesh, node_name=name, geom_name=name)
 
-        if area.get("is_balcony"):
+        if area.get("is_balcony") and area["floor_index"] != 0:
             floor_id = f"floor_{area['floor_index']}"
             add_balcony_rails(
                 scene,
@@ -743,6 +1203,7 @@ def add_front_facade(scene, building, floors, walls, openings):
     exterior_horizontal = [
         wall for wall in walls
         if wall.get("type") == "exterior"
+        and not wall.get("is_half_wall")
         and abs(wall["start"]["y"] - wall["end"]["y"]) < 1e-5
     ]
     if not exterior_horizontal:
@@ -967,13 +1428,21 @@ def generate_3d_model(plan, output="building.glb",
 
 
 def generate_3D_plan(floor_plan, output="building.glb"):
+    source_geometry = build_floor_plan_geometry(floor_plan)
+    outdoor_areas = get_outdoor_areas(floor_plan)
+    origin_x, origin_y = source_geometry["origin"]
+    for area in outdoor_areas:
+        area["x"] -= origin_x
+        area["y"] -= origin_y
+
     feedback = None
     attempts = 3
     for attempt in range(attempts):
         plan = None
         try:
             plan = get_building_json(floor_plan, feedback=feedback)
-            plan["_outdoor_areas"] = get_outdoor_areas(floor_plan)
+            plan.update(source_geometry["geometry"])
+            plan["_outdoor_areas"] = outdoor_areas
             generate_3d_model(plan, output=output)
             return
         except GeminiHighDemandError:
