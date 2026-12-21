@@ -46,3 +46,4 @@ venv
 generate_img/generated
 automations
 token
+modified_main.py

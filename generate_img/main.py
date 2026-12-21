@@ -1149,6 +1149,7 @@ Rules:
 7. Balconies and terraces must be accessible through doors from adjacent internal rooms, never from their exterior boundary.
 8. Do not create unnecessary exterior doors or doors between unrelated rooms.
 9. Every door must be on a wall shared with its specified connecting room, except intentional exterior access.
+10. Always a balcony should be attached to one of the bedroom and should be places in front side of house and terrace should be be places at back side of house on top floor
 
 ### C. WINDOW RULES
 

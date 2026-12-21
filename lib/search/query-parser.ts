@@ -159,6 +159,7 @@ bathrooms (attached vs common toilets), living and utility spaces, outdoor featu
 17. If the user asks for something to be absent ("no garden"), do not put it in semantic_query.
     Embeddings cannot handle negation reliably. Only the parking negation is handled, as a filter.
 18. If the query has no descriptive requirement, use an empty string for semantic_query.
+19. Generate the result output query in english strictly.
 
 ## PART 3: GENERAL RULES
 19. Fix typos and spelling mistakes before extracting.
