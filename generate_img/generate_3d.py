@@ -1,7 +1,8 @@
 import json
+import re
 from functools import lru_cache
 
-import numpy as np
+import numpy as np # type: ignore
 import trimesh # type: ignore
 from trimesh.visual.material import PBRMaterial # type: ignore
 from trimesh.visual.texture import TextureVisuals # type: ignore
@@ -26,8 +27,9 @@ INPUT CONVENTIONS
   near edge from the room's west end (north/south) or south end (east/west).
 
 INTERIOR: PRESERVE IT
-- Never move, resize, rename, add or remove rooms. Keep every given opening
-  at the same place and width.
+- Never move, resize, rename, add or remove any indoor room / wall. Keep every given
+  opening at the same place and width. Preserve outdoor areas as site surfaces,
+  not as enclosed rooms.
 - If rooms do not start at (0,0), shift everything so they do.
 
 WALLS
@@ -41,26 +43,35 @@ WALLS
   room, and the opening must lie fully inside that wall without overlapping
   another.
 - Heights/sills: main_door 8/0, door 7/0, window 4.5/2.5, ventilator 1.5/6.5.
+- if there is no space between external wall and boundary then skip the boundary walls just keep the exterior walls
 
 FLOORS
 - floor_id "floor_0", "floor_1"... elevation = floor_number * 10.5,
   slab_thickness 0.5. wall_id and opening_id are unique across floors.
-- building_footprint is the bounding box of all rooms.
+- building_footprint is the bounding box of enclosed building rooms; exclude
+  outdoor site areas.
 
 EXTERIOR: DESIGN IT
 - Make it look like a finished modern house with a balanced front.
-- Use the supplied color palette exactly. Do not use pure white, blue-grey,
+- Choose a coherent, distinctive color palette for this design. Let the
+  architectural style and context guide the colors; vary palettes across
+  designs rather than reusing a fixed palette. Avoid pure white, blue-grey,
   or cool grey for walls, floors, or the roof.
 - The ground floor needs one "main_door" on a front exterior wall. Promote an
   existing front door if there is one, otherwise add one into a living area.
 - Add windows to exterior walls of habitable rooms that lack them (5-6 ft at
   the front, 4 ft elsewhere) and 2 ft ventilators for bathrooms. Align them,
   repeat widths, keep 1.5 ft from corners.
-- materials: use these exact #RRGGBB colours: warm ivory "wall" #E9DCCB,
-  muted terracotta "exterior_wall" #B98262, warm white "trim" #F6F0E6,
-  walnut "door" #70452F, soft sage glass "glass" #91B9B2, warm stone
-  "concrete" #B7A58F, limestone "floor" #C8B69F, and deep warm charcoal
-  "roof" #514A43.
+- Choose a different suitable #RRGGBB color for each material: wall,
+  exterior_wall, trim, door, glass, concrete, floor, roof, garden, pool, and
+  courtyard. The garden, pool, and courtyard colors should clearly suit their
+  surface types and differ from the building materials.
+- Spaces marked as outdoor (including gardens, swimming pools, courtyards,
+  patios, balconies, and terraces) are site areas, not enclosed rooms. Preserve
+  their given positions and dimensions, do not count them as interior rooms,
+  and do not add enclosing walls around open-to-sky areas. They receive a
+  distinct surface finish: garden/landscape, water, or outdoor paving as
+  appropriate.
 - roof: elevation = number of floors * 10.5, overhang 1, material "roof".
 - boundary_walls: height 5, thickness 0.5. The gate lines up with the main door;
   gate.position is measured from the plot's left edge, assuming the house is
@@ -101,7 +112,8 @@ SCHEMA = obj(
         boundary_walls=obj(enabled={"type": "boolean"}, height=N, thickness=N,
                            gate=obj(position=N, width=N))),
     materials=obj(wall=COLOR, exterior_wall=COLOR, trim=COLOR, door=COLOR,
-                  glass=COLOR, concrete=COLOR, floor=COLOR, roof=COLOR),
+                  glass=COLOR, concrete=COLOR, floor=COLOR, roof=COLOR,
+                  garden=COLOR, pool=COLOR, courtyard=COLOR),
 )
 
 
@@ -145,18 +157,12 @@ def get_building_json(floor_plan, attempts=3):
                         or o["position"] + o["width"] > length + 0.01
                         or o["sill_height"] + o["height"] > w["height"]):
                     raise ValueError(f"{o['opening_id']} does not fit its wall")
-            # Keep generated homes visually consistent instead of allowing
-            # model output to drift toward white walls and cool grey-blue slabs.
-            building["materials"] = {
-                "wall": {"color": "#E9DCCB"},
-                "exterior_wall": {"color": "#B98262"},
-                "trim": {"color": "#F6F0E6"},
-                "door": {"color": "#70452F"},
-                "glass": {"color": "#91B9B2"},
-                "concrete": {"color": "#B7A58F"},
-                "floor": {"color": "#C8B69F"},
-                "roof": {"color": "#514A43"},
-            }
+            for name, material in building["materials"].items():
+                color = material.get("color", "")
+                if not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
+                    raise ValueError(
+                        f"Material {name} must have a #RRGGBB color"
+                    )
             return building
         except (ValueError, KeyError, TypeError) as error:
             last_error = error
@@ -175,14 +181,54 @@ def get_color(building, material_name):
     return np.array(rgb + [255], dtype=np.uint8)
 
 
+OUTDOOR_SURFACE_KEYWORDS = {
+    "garden": ("garden", "lawn", "landscape", "planting", "green space"),
+    "pool": ("pool", "swimming"),
+    "courtyard": ("courtyard", "court yard", "patio", "terrace", "balcony"),
+}
+
+
+def get_outdoor_areas(floor_plan):
+    """Return outdoor plan spaces as surface features, not interior rooms."""
+    data = (floor_plan.model_dump() if hasattr(floor_plan, "model_dump")
+            else floor_plan)
+    features = []
+    for floor_index, floor in enumerate(data.get("floors", [])):
+        for room in floor.get("rooms", []):
+            label = f"{room.get('name', '')} {room.get('room_type', '')}".lower()
+            zone = str(room.get("zone", "")).lower()
+            surface_type = next(
+                (kind for kind, words in OUTDOOR_SURFACE_KEYWORDS.items()
+                 if any(re.search(rf"\b{re.escape(word)}\b", label)
+                        for word in words)),
+                None,
+            )
+            if zone != "outdoor" and surface_type is None:
+                continue
+            if surface_type is None:
+                surface_type = "courtyard"
+            features.append({
+                "id": room.get("id", room.get("name", "outdoor_area")),
+                "type": surface_type,
+                "x": room["x"],
+                "y": room["y"],
+                "width": room["width"],
+                "length": room["length"],
+                "floor_index": floor_index,
+                "is_covered": room.get("is_covered", False),
+            })
+    return features
+
+
 @lru_cache(maxsize=256)
-def get_pbr_material(red, green, blue, alpha):
+def get_pbr_material(red, green, blue, alpha, roughness=0.85, metallic=0.0):
     rgba = np.array([red, green, blue, alpha], dtype=np.uint8)
     return PBRMaterial(
-        name=f"color_{red:02x}{green:02x}{blue:02x}{alpha:02x}",
+        name=(f"color_{red:02x}{green:02x}{blue:02x}{alpha:02x}_"
+              f"r{roughness:.2f}_m{metallic:.2f}"),
         baseColorFactor=rgba,
-        metallicFactor=0.0,
-        roughnessFactor=0.85,
+        metallicFactor=metallic,
+        roughnessFactor=roughness,
     )
 
 
@@ -210,6 +256,39 @@ def add_floor(scene, floor, building):
         [width / 2, length / 2, floor["elevation"] - thickness / 2],
         get_color(building, "floor"),
     )
+
+
+def add_outdoor_areas(scene, areas, building, floors):
+    """Render open areas with their own outdoor surface material."""
+    material_by_type = {
+        "garden": "garden",
+        "pool": "pool",
+        "courtyard": "courtyard",
+    }
+    roughness_by_type = {"garden": 1.0, "pool": 0.2, "courtyard": 0.8}
+    for area in areas:
+        material_name = material_by_type[area["type"]]
+        color = get_color(building, material_name)
+        rgba = [int(channel) for channel in color]
+        material = get_pbr_material(
+            *rgba,
+            roughness=roughness_by_type[area["type"]],
+            metallic=0.12 if area["type"] == "pool" else 0.0,
+        )
+        elevation = floors.get(f"floor_{area['floor_index']}", {}).get(
+            "elevation", area["floor_index"] * 10.5
+        )
+        mesh = trimesh.creation.box(
+            extents=[area["width"], area["length"], 0.04]
+        )
+        mesh.apply_translation([
+            area["x"] + area["width"] / 2,
+            area["y"] + area["length"] / 2,
+            elevation + 0.015,
+        ])
+        mesh.visual = TextureVisuals(material=material)
+        name = f"outdoor_{area['type']}_{area['id']}"
+        scene.add_geometry(mesh, node_name=name, geom_name=name)
 
 
 def add_wall(scene, wall, openings, floor, building):
@@ -375,6 +454,14 @@ def generate_3d_model(plan, output="building.glb",
     for floor in floors.values():
         add_floor(scene, floor, building)
 
+    source = (building.get("_outdoor_areas", []))
+    add_outdoor_areas(
+        scene,
+        source,
+        building,
+        floors,
+    )
+
     for wall in walls:
         floor = floors.get(wall["floor_id"])
         if floor is None:
@@ -401,5 +488,6 @@ def generate_3d_model(plan, output="building.glb",
 
 def generate_3D_plan(floor_plan, output="building.glb"):
     plan = get_building_json(floor_plan)
+    plan["_outdoor_areas"] = get_outdoor_areas(floor_plan)
     generate_3d_model(plan, output=output)
 
