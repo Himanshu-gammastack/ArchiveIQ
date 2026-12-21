@@ -52,8 +52,16 @@ export async function POST(request: NextRequest) {
 
     if (!upstreamResponse.ok) {
       const details = await upstreamResponse.text();
+      let message = details || `3D generation failed (${upstreamResponse.status}).`;
+      try {
+        const payload = JSON.parse(details) as { detail?: unknown; error?: unknown };
+        if (typeof payload.detail === "string") message = payload.detail;
+        else if (typeof payload.error === "string") message = payload.error;
+      } catch {
+        // Preserve plain-text error bodies from the design service.
+      }
       return NextResponse.json(
-        { error: details || `3D generation failed (${upstreamResponse.status}).` },
+        { error: message },
         { status: upstreamResponse.status },
       );
     }

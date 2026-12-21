@@ -38,6 +38,9 @@ WALLS
   exterior and interior.
 - Exterior walls: thickness 0.75. Interior: 0.5. Height 10. Use material
   "exterior_wall" outside and "wall" inside.
+- Terrace parapets: add 5 ft high exterior walls on terrace edges open to the
+  exterior. Keep any wall shared with an enclosed room full height (10 ft),
+  and do not duplicate that shared wall.
 - "start" is the west or south end. Walls are horizontal or vertical.
 - Every opening's "position" is measured from its wall's start, NOT from the
   room, and the opening must lie fully inside that wall without overlapping
@@ -68,10 +71,11 @@ EXTERIOR: DESIGN IT
   surface types and differ from the building materials.
 - Spaces marked as outdoor (including gardens, swimming pools, courtyards,
   patios, balconies, and terraces) are site areas, not enclosed rooms. Preserve
-  their given positions and dimensions, do not count them as interior rooms,
-  and do not add enclosing walls around open-to-sky areas. They receive a
-  distinct surface finish: garden/landscape, water, or outdoor paving as
-  appropriate.
+  their given positions and dimensions and do not count them as interior
+  rooms. Do not add full-height enclosing walls around open-to-sky areas;
+  terraces get only the 5 ft parapets described above on their exposed edges.
+  They receive a distinct surface finish: garden/landscape, water, or outdoor
+  paving as appropriate.
 - roof: elevation = number of floors * 10.5, overhang 1, material "roof".
 - boundary_walls: height 5, thickness 0.5. The gate lines up with the main door;
   gate.position is measured from the plot's left edge, assuming the house is
@@ -79,6 +83,29 @@ EXTERIOR: DESIGN IT
   gate.width = door width + 0.5.
 
 Return only JSON matching the schema."""
+
+
+class GeminiHighDemandError(RuntimeError):
+    """Gemini could not serve the request because demand is temporarily high."""
+
+
+class BuildingGenerationError(RuntimeError):
+    """Gemini designs failed validation after its correction attempts."""
+
+    def __init__(self, message, design=None):
+        super().__init__(message)
+        self.design = design
+
+
+def is_gemini_high_demand(error):
+    message = str(error).lower()
+    status = getattr(error, "status_code", None) or getattr(error, "code", None)
+    return (
+        "high demand" in message
+        or "overloaded" in message
+        or "capacity is currently" in message
+        or (str(status) in {"429", "503"} and "resource_exhausted" in message)
+    )
 
 
 def obj(**props):
@@ -117,13 +144,22 @@ SCHEMA = obj(
 )
 
 
-def get_building_json(floor_plan, attempts=3):
+def get_building_json(floor_plan, attempts=3, feedback=None):
     """floor_plan (dict) -> building JSON (dict) for the 3D model script."""
     load_dotenv()
     client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
     request = json.dumps(floor_plan.model_dump())
     contents = request
+    if feedback:
+        contents = (
+            f"{request}\nThe previous generated design could not be converted "
+            f"into a 3D model. Previous design:\n{feedback['design']}\n"
+            f"3D generation error: {feedback['error']!r}\n"
+            "Correct the design so it can be converted into a valid 3D model. "
+            "Return the complete corrected JSON."
+        )
     last_error = None
+    last_design = None
 
     for attempt in range(attempts):
         try:
@@ -143,6 +179,7 @@ def get_building_json(floor_plan, attempts=3):
             continue
 
         response_text = response.text
+        last_design = response_text
         try:
             building = json.loads(response_text) # type: ignore
             floor_ids = {f["floor_id"] for f in building["floors"]}
@@ -169,8 +206,14 @@ def get_building_json(floor_plan, attempts=3):
             contents = (f"{request}\nPrevious answer:\n{response_text}\n"
                         f"It failed with: {error!r}. Return a corrected one.")
 
-    raise RuntimeError(
-        f"No valid building JSON after {attempts} attempts: {last_error!r}"
+    if last_error is not None and is_gemini_high_demand(last_error):
+        raise GeminiHighDemandError(
+            "Gemini is experiencing high demand right now. Please try again shortly."
+        ) from last_error
+
+    raise BuildingGenerationError(
+        f"No valid building JSON after {attempts} attempts: {last_error!r}",
+        design=last_design,
     ) from last_error
 
 
@@ -487,7 +530,32 @@ def generate_3d_model(plan, output="building.glb",
 
 
 def generate_3D_plan(floor_plan, output="building.glb"):
-    plan = get_building_json(floor_plan)
-    plan["_outdoor_areas"] = get_outdoor_areas(floor_plan)
-    generate_3d_model(plan, output=output)
+    feedback = None
+    attempts = 3
+    for attempt in range(attempts):
+        plan = None
+        try:
+            plan = get_building_json(floor_plan, feedback=feedback)
+            plan["_outdoor_areas"] = get_outdoor_areas(floor_plan)
+            generate_3d_model(plan, output=output)
+            return
+        except GeminiHighDemandError:
+            raise
+        except Exception as error:
+            print(str(error))
+            if attempt == attempts - 1:
+                raise RuntimeError(
+                    f"Could not generate a valid 3D design after {attempts} "
+                    f"repair attempts: "
+                    f"{error!r}"
+                ) from error
+            failed_design = (
+                error.design
+                if isinstance(error, BuildingGenerationError)
+                else json.dumps(plan) if plan is not None else "No JSON was returned"
+            )
+            feedback = {
+                "design": failed_design or "No JSON was returned",
+                "error": str(error),
+            }
 

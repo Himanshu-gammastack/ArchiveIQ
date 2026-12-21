@@ -822,7 +822,7 @@ from google.genai import types
 from pydantic import BaseModel, Field
 from pathlib import Path
 from starlette.background import BackgroundTask
-from generate_3d import generate_3D_plan
+from generate_3d import GeminiHighDemandError, generate_3D_plan
 
 
 # --------------------------------------------------
@@ -846,7 +846,6 @@ OUTPUT_DIR.mkdir(exist_ok=True)
 app = FastAPI(title="ArchiveIQ Design POC")
 
 VASTU_FILE = Path(__file__).parent / "vastu.md"
-vastu_context = ""
 
 # --------------------------------------------------
 # REQUEST AND DESIGN SCHEMAS
@@ -923,7 +922,8 @@ def get_vastu_context(query: str) -> str:
 def generate_design(
     query: str,
     previous_design: dict | None = None,
-    correction_error: str | None = None
+    correction_error: str | None = None,
+    vastu_context: str = ""
 ) -> DesignSpecification:
 
     prompt = f"""
@@ -941,7 +941,7 @@ USER REQUIREMENTS:
 ==================================================
 
 Identify:
-- Plot width and length.
+- Plot width and length (if the query says a x b then a is Plot width and b is Plot length).
 - Number of floors.
 - Required bedrooms.
 - Required bathrooms and attached bathrooms.
@@ -1207,7 +1207,9 @@ ignore it. Make the best feasible concept and explain the
 limitation through the design's layout rather than adding
 unsupported rooms.
 
+==================================================
 {vastu_context}
+==================================================
 
 ==================================================
 8. OUTPUT
@@ -1660,7 +1662,8 @@ def create_design(request: DesignRequest, want_3d = False):
             design = generate_design(
                 request.query,
                 previous_design,
-                correction_error
+                correction_error,
+                vastu_context
             )
             
 
@@ -1710,7 +1713,10 @@ def create_design(request: DesignRequest, want_3d = False):
 @app.post("/api/design/generate-3d")
 def generate_3d(request: DesignSpecification):
     output_path = OUTPUT_DIR / f"building_{uuid.uuid4().hex[:8]}.glb"
-    generate_3D_plan(request, str(output_path))
+    try:
+        generate_3D_plan(request, str(output_path))
+    except GeminiHighDemandError as error:
+        raise HTTPException(status_code=503, detail=str(error)) from error
     return FileResponse(
         path=output_path,
         media_type="model/gltf-binary",

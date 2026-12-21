@@ -135,6 +135,7 @@ SUPPORTED OPERATORS: eq, lt, lte, gt, gte, between (inclusive, uses value and va
    "Attached toilets" or "attached bathroom" is a design feature, not a count, so it goes in semantic_query.
 9. Do not invent requirements the user did not state. 
 10. Do not create filters for unsupported fields.
+11. if the query says a x b then a is Plot width and b is Plot length
 
 ## PART 2: SEMANTIC QUERY RULES
 semantic_query is embedded and matched against house plan descriptions that were written in
