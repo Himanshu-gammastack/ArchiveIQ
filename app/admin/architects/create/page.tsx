@@ -2,7 +2,7 @@ import { requireRole } from "@/lib/auth";
 import Link from "next/link";
 import ThemeToggle from "@/components/theme-toggle";
 import LogoutButton from "@/components/logout-button";
-import CreateArchitectForm from "@/components/admin/create-architect-form";
+import CreateArchitectForm from "@/app/admin/components/create-architect-form";
 import Image from "next/image";
 import { ArrowLeft } from "lucide-react";
 

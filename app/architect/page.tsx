@@ -2,7 +2,7 @@
 import { requireRole } from "@/lib/auth";
 import ThemeToggle from "@/components/theme-toggle";
 import LogoutButton from "@/components/logout-button";
-import ProjectSearch from "@/components/architect/project-search";
+import ProjectSearch from "@/app/architect/components/project-search";
 import Image from "next/image";
 
 export default async function ArchitectDashboard() {

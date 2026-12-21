@@ -2,7 +2,7 @@ import { requireRole } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import ThemeToggle from "@/components/theme-toggle";
 import LogoutButton from "@/components/logout-button";
-import CreateProjectModal from "@/components/admin/create-project-modal";
+import CreateProjectModal from "@/app/admin/components/create-project-modal";
 import Link from "next/link";
 import Image from "next/image";
 import { Users } from "lucide-react";
