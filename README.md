@@ -237,7 +237,7 @@ Run the project processor:
 npx tsx workers/process-project.ts
 ```
 
-The processor checks the `project_processing` queue and processes one available job per execution.
+The processor continuously checks the `project_processing` queue and handles one job at a time until stopped.
 
 To check the queue independently:
 
@@ -247,7 +247,7 @@ npx tsx workers/read-queue.ts
 
 The queue reader is intended for checking pending jobs; it does not process or acknowledge them.
 
-**Important:** The processor is currently a single-job execution, not a continuously running worker. Run it again when another job needs processing, or configure an external scheduler to invoke it periodically.
+**Important:** The processor is a continuously running worker. Stop it with Ctrl+C or a termination signal.
 
 ## Available Commands
 

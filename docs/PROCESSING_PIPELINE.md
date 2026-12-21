@@ -87,7 +87,7 @@ It can be executed using:
 npx tsx workers/process-project.ts
 ```
 
-The worker performs one queue read per execution.
+The worker continuously polls the queue and processes one message at a time.
 
 ### 4.1 Queue Message Retrieval
 
@@ -98,6 +98,7 @@ pgmq.read('project_processing', 900, 1)
 ```
 
 The visibility timeout is 900 seconds, and the worker requests one message.
+While processing, the worker renews the message visibility every five minutes.
 
 The delivery count is used to track how many times the message has been received.
 
@@ -379,7 +380,8 @@ pgmq.delete('project_processing', message_id)
 
 Acknowledgement removes the message from the active queue after successful processing.
 
-Duplicate messages are also acknowledged when the project has already completed or another worker is processing it.
+Messages for already completed projects are acknowledged. If another worker
+holds the project lock, the duplicate read is left in the queue for that worker.
 
 ## 13. Temporary File Cleanup
 

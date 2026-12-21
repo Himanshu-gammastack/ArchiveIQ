@@ -73,15 +73,25 @@ function normalizeString(value: unknown): string {
 export function normalizeProjectAnalysis(
   input: unknown
 ): NormalizedProjectAnalysis {
-  const root = isRecord(input) ? input : {};
+  if (!isRecord(input)) {
+    throw new TypeError("Gemini response must be a JSON object.");
+  }
 
-  const parameters = isRecord(root.parameters)
-    ? root.parameters
-    : {};
+  const root = input;
+  if (!isRecord(root.parameters)) {
+    throw new TypeError("Gemini response.parameters must be an object.");
+  }
 
-  const plot = isRecord(parameters.plot)
-    ? parameters.plot
-    : {};
+  const parameters = root.parameters;
+  if (!isRecord(parameters.plot)) {
+    throw new TypeError("Gemini response.parameters.plot must be an object.");
+  }
+
+  if (typeof root.design_description !== "string") {
+    throw new TypeError("Gemini response.design_description must be a string.");
+  }
+
+  const plot = parameters.plot;
 
   return {
     parameters: {

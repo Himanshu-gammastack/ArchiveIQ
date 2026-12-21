@@ -32,6 +32,8 @@ const supabase = createClient(supabaseUrl, supabaseSecretKey, {
 });
 
 const BUCKET = "archiveiq-projects";
+const QUEUE_VISIBILITY_SECONDS = 900;
+const QUEUE_VISIBILITY_RENEWAL_MS = 5 * 60 * 1000;
 
 async function processProject() {
   let temporaryDirectory: string | undefined;
@@ -41,6 +43,7 @@ async function processProject() {
   let processingCompleted = false;
   let projectLockClient: PoolClient | undefined;
   let projectLockAcquired = false;
+  let queueVisibilityTimer: ReturnType<typeof setInterval> | undefined;
 
   const MAX_ATTEMPTS = 3;
 
@@ -49,7 +52,7 @@ async function processProject() {
 
     const result = await pool.query("SELECT * FROM pgmq.read($1, $2, $3)", [
       "project_processing",
-      900,
+      QUEUE_VISIBILITY_SECONDS,
       1,
     ]);
 
@@ -97,21 +100,30 @@ async function processProject() {
 
     if (!projectLockAcquired) {
       console.log(
-        "Another worker is already processing this project. Skipping duplicate job.",
+        "Another worker is processing this project; leaving the queue message untouched.",
       );
-
-      const ackResult = await pool.query(
-        "SELECT pgmq.delete($1::text, $2::bigint) AS deleted",
-        ["project_processing", job.msg_id],
-      );
-
-      if (!ackResult.rows[0]?.deleted) {
-        throw new Error("Failed to acknowledge duplicate queue message.");
-      }
-
-      console.log("Duplicate queue message acknowledged.");
       return;
     }
+
+    queueVisibilityTimer = setInterval(() => {
+      void pool
+        .query(
+          "SELECT * FROM pgmq.set_vt($1::text, $2::bigint, $3::integer)",
+          [
+            "project_processing",
+            job.msg_id,
+            QUEUE_VISIBILITY_SECONDS,
+          ],
+        )
+        .then(({ rows }) => {
+          if (rows.length === 0) {
+            console.error("Queue message visibility could not be renewed.");
+          }
+        })
+        .catch((error) => {
+          console.error("Failed to renew queue message visibility:", error);
+        });
+    }, QUEUE_VISIBILITY_RENEWAL_MS);
 
     console.log("Processing project:", projectId);
 
@@ -305,6 +317,7 @@ async function processProject() {
       );
     }
 
+    processingCompleted = true;
     console.log("\nProject processing completed successfully.");
 
     // 12. Acknowledge queue message only after full success
@@ -375,6 +388,10 @@ async function processProject() {
       }
     }
   } finally {
+    if (queueVisibilityTimer) {
+      clearInterval(queueVisibilityTimer);
+    }
+
     if (projectLockClient) {
       try {
         if (projectLockAcquired && projectId) {
@@ -398,8 +415,6 @@ async function processProject() {
 
       console.log("Temporary files cleaned up.");
     }
-
-    processingCompleted = true;
   }
 }
 

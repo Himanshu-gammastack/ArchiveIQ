@@ -1,5 +1,5 @@
 import { GoogleGenAI } from "@google/genai";
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { normalizeProjectAnalysis } from "./normalize-project-analysis";
 import type { ProjectAnalysisInput } from "./build-project-analysis-input";
 
@@ -14,6 +14,17 @@ const retryOptions = {
   initialDelay: 2,
   maxDelay: 30,
 };
+
+// shortcut: inline Gemini requests are capped at 18 MiB; batch before raising the limit.
+const MAX_GEMINI_REQUEST_BYTES = 18 * 1024 * 1024;
+
+function assertRequestSize(requestBytes: number): void {
+  if (requestBytes > MAX_GEMINI_REQUEST_BYTES) {
+    throw new Error(
+      "Gemini inline request exceeds the 18 MiB limit; reduce the project input or split its media into batches.",
+    );
+  }
+}
 
 const SCHEMA = `{
   "parameters": {
@@ -31,7 +42,7 @@ const SCHEMA = `{
   "design_description": ""
 }`;
 
-function buildPrompt(input: ProjectAnalysisInput): string {
+function buildPrompt(input: ProjectAnalysisInput, extractedText: string): string {
   return `You are an expert architectural plan analyst.
 
 You receive multiple images and extracted text belonging to ONE residential building project.
@@ -85,7 +96,7 @@ ${input.project.description || "Not provided"}
 
 EXTRACTED TEXT:
 <<<
-${input.extractedText.join("\n\n") || "(No embedded text available. Analyze the images.)"}
+${extractedText || "(No embedded text available. Analyze the images.)"}
 >>>
 
 Return ONLY valid JSON. No markdown or commentary.`;
@@ -98,20 +109,40 @@ export async function analyzeProjectWithGemini(input: ProjectAnalysisInput) {
     throw new Error("GEMINI_API_KEY is missing.");
   }
 
-  const ai = new GoogleGenAI({ apiKey });
-
   console.log("\n========== GEMINI ANALYSIS ==========");
   console.log("Project:", input.project.name);
-  console.log("Extracted text length:", input.extractedText.join("\n").length);
+  const extractedTextBytes = input.extractedText.reduce(
+    (total, text) => total + Buffer.byteLength(text),
+    0,
+  );
+  assertRequestSize(
+    extractedTextBytes +
+      Buffer.byteLength(input.project.name) +
+      Buffer.byteLength(input.project.description ?? ""),
+  );
+  const extractedText = input.extractedText.join("\n\n");
+  console.log("Extracted text length:", extractedText.length);
   console.log("Visual inputs:", input.mediaFiles.length);
 
+  const prompt = buildPrompt(input, extractedText);
+  let requestBytes = Buffer.byteLength(JSON.stringify(prompt)) + 1024;
+  assertRequestSize(requestBytes);
+
+  for (const media of input.mediaFiles) {
+    const { size } = await stat(media.filePath);
+    requestBytes +=
+      4 * Math.ceil(size / 3) + Buffer.byteLength(media.mimeType) + 128;
+    assertRequestSize(requestBytes);
+  }
+
+  const ai = new GoogleGenAI({ apiKey });
   const parts: Array<{
     text?: string;
     inlineData?: {
       mimeType: string;
       data: string;
     };
-  }> = [{ text: buildPrompt(input) }];
+  }> = [{ text: prompt }];
 
   // Read and encode each image without modifying its contents.
   for (const [index, media] of input.mediaFiles.entries()) {
